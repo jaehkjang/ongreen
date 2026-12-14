@@ -8,7 +8,7 @@
 // 기능이 추가될 때마다 여기 숫자를 올리고 CHANGELOG.md 에 기록을 남깁니다.
 // ⚠️ 이것은 API.VERSION(서버 통신 동기화용)과 다릅니다. 서버를 안 건드리는
 //    프런트 변경이면 API.VERSION 은 그대로 두고 APP_VERSION 만 올리세요.
-const APP_VERSION = 'v12.79.0';
+const APP_VERSION = 'v12.80.0';
 
 // ── 기본 골프장 (서버에서 못 불러올 때만 쓰는 비상용) ──
 const DEF = [
@@ -561,6 +561,7 @@ async function saveRound() {
   // disabled 로 막으면 눌러도 아무 반응이 없어 안내를 띄울 수 없으므로, 버튼은 살려 두고 모양(saving)만 바꾼다
   const btn = Q('sv'); btn.textContent = '저장 중...'; btn.classList.add('saving');
   _saving = true;
+  load('⛳ 스코어카드 저장 중...');                // 화면 가운데 안내 + 전체를 덮어 저장이 끝날 때까지 다른 버튼을 못 누르게
   try {
     if (A.sc.eid) { const i = A.rounds.findIndex(r => sameId(r.id, A.sc.eid)); if (i >= 0) A.rounds[i] = rd; else A.rounds.unshift(rd); }
     else A.rounds.unshift(rd);
@@ -569,7 +570,7 @@ async function saveRound() {
     const r = await pushRounds();
     toast(r.ok ? '✅ 저장 완료' : (r.__unsafe ? '✅ 기기에 저장됨 · 연결 후 자동 동기화' : '⚠️ 저장됐지만 동기화 실패'));
     setSaveHint(r.ok ? '저장됨 ✓' : '기기에 저장됨 · 연결되면 자동 동기화');
-  } finally { _saving = false; btn.classList.remove('saving'); }
+  } finally { _saving = false; btn.classList.remove('saving'); hide(); }
   btn.disabled = false;
   if (rd.scores.every(x => x > 0)) {               // 18홀 다 채우고 저장했으면 이 라운드의 분석 화면으로 바로 이동
     A.sc.course = null; A.sc.eid = null; A.sc.ro = false;
