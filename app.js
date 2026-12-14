@@ -8,7 +8,7 @@
 // 기능이 추가될 때마다 여기 숫자를 올리고 CHANGELOG.md 에 기록을 남깁니다.
 // ⚠️ 이것은 API.VERSION(서버 통신 동기화용)과 다릅니다. 서버를 안 건드리는
 //    프런트 변경이면 API.VERSION 은 그대로 두고 APP_VERSION 만 올리세요.
-const APP_VERSION = 'v12.77.0';
+const APP_VERSION = 'v12.78.0';
 
 // ── 기본 골프장 (서버에서 못 불러올 때만 쓰는 비상용) ──
 const DEF = [
@@ -974,7 +974,7 @@ async function setHolePar(i, p) {
     }
   } else if (res.ok === false) toast('⚠️ 이 라운드엔 적용됐지만 공유 저장 실패 (인터넷 확인)');
 }
-function hJump(i) { A.sc.hIdx = Math.max(0, Math.min(17, i)); A.sc.half = A.sc.hIdx < 9 ? 0 : 1; const box = Q('sc-body'); if (box) box.scrollTop = 0; renderSC(); }
+function hJump(i) { A.sc.hIdx = Math.max(0, Math.min(17, i)); A.sc.half = A.sc.hIdx < 9 ? 0 : 1; syncHalfSeg(); const box = Q('sc-body'); if (box) box.scrollTop = 0; renderSC(); }
 function hGo(d) { hJump((A.sc.hIdx || 0) + d); }
 // "저장·다음 홀"/"저장·완료" 버튼 — 아무것도 안 만지고 눌러도 파로 자동 확정 후 진행(confirmPar는 이미 입력된 홀엔 아무 일도 안 함)
 function advanceHole(i) { confirmPar(i); if (i < 17) hGo(1); else saveRound(); }
@@ -1084,6 +1084,8 @@ function halfSegHTML(n0, n1) {
   const b = (n, name, rng, on) => `<button class="sg sg-half ${on ? 'on' : ''}" onclick="swHalf(${n},this)"><span class="sg-nm">${name}</span><span class="sg-rg">${rng}</span></button>`;
   return b(0, n0, '1-9', true) + b(1, n1, '10-18', false);
 }
+// 위 전반/후반 탭의 선택 표시를 A.sc.half 에 맞춘다(10번 홀로 넘어가거나 9번으로 돌아올 때 탭도 따라 바뀌게)
+function syncHalfSeg() { document.querySelectorAll('#sc-seg .sg').forEach((b, k) => b.classList.toggle('on', k === A.sc.half)); }
 function swHalf(n, el) {
   A.sc.half = n; document.querySelectorAll('#sc-seg .sg').forEach(b => b.classList.remove('on')); el.classList.add('on');
   if (!A.sc.ro) A.sc.hIdx = n * 9;                         // 입력 화면(위저드)에서는 그 나인의 첫 홀로 이동
