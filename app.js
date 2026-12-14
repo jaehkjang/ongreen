@@ -8,7 +8,7 @@
 // 기능이 추가될 때마다 여기 숫자를 올리고 CHANGELOG.md 에 기록을 남깁니다.
 // ⚠️ 이것은 API.VERSION(서버 통신 동기화용)과 다릅니다. 서버를 안 건드리는
 //    프런트 변경이면 API.VERSION 은 그대로 두고 APP_VERSION 만 올리세요.
-const APP_VERSION = 'v12.78.0';
+const APP_VERSION = 'v12.79.0';
 
 // ── 기본 골프장 (서버에서 못 불러올 때만 쓰는 비상용) ──
 const DEF = [
@@ -1151,7 +1151,10 @@ function shareRound(id) {
   if (r.date) t += ` (${r.date})`;
   t += `\n총타수 ${r.score} (오버파 ${vsL(r.vs)})\n\n`;
   t += `전반  ${fmt(scores.slice(0, 9))}  = ${f9 || '-'}\n`;
-  t += `후반  ${fmt(scores.slice(9, 18))}  = ${b9 || '-'}\n\n`;
+  t += `후반  ${fmt(scores.slice(9, 18))}  = ${b9 || '-'}\n`;
+  const birdies = scores.map((x, i) => (x > 0 && x - h[i] === -1) ? i + 1 : 0).filter(Boolean);   // 버디(파 -1) 홀 번호
+  if (birdies.length) t += `🕊️ 버디 ${birdies.length}개: ${birdies.map(n => n + '번').join(', ')} 홀\n`;
+  t += `\n`;
   t += `🚗 FIR ${r.fir}% · 🎯 GIR ${r.gir}% · 🍩 퍼팅 ${r.putts}`;
   if (r.mulligan || r.tpCount) t += ` · M/TP ${r.mulligan || 0}/${r.tpCount || 0}`;
   if (r.partner) t += `\n함께: ${r.partner}`;
