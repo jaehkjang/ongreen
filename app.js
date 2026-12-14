@@ -8,7 +8,7 @@
 // 기능이 추가될 때마다 여기 숫자를 올리고 CHANGELOG.md 에 기록을 남깁니다.
 // ⚠️ 이것은 API.VERSION(서버 통신 동기화용)과 다릅니다. 서버를 안 건드리는
 //    프런트 변경이면 API.VERSION 은 그대로 두고 APP_VERSION 만 올리세요.
-const APP_VERSION = 'v12.76.0';
+const APP_VERSION = 'v12.77.0';
 
 // ── 기본 골프장 (서버에서 못 불러올 때만 쓰는 비상용) ──
 const DEF = [
@@ -551,19 +551,25 @@ function flushAutoSave() {                         // 화면을 벗어나거나 
   pushRounds();
 }
 
+let _saving = false;                               // 저장 버튼으로 보내는 중인지(두 번 눌림·안내용)
 async function saveRound() {
   if (A.sc.ro) return;
+  if (_saving) { toast('⏳ 저장 중이에요. 잠시만 기다려주세요'); return; }
   if (!A.sc.scores.filter(x => x > 0).length) { toast('스코어를 입력해주세요'); return; }
   clearTimeout(_asTimer); _asTimer = null;         // 대기 중인 자동저장은 취소(지금 바로 보내므로)
   const rd = buildRound(false);                    // 정식 저장(임시저장 해제)
-  const btn = Q('sv'); btn.textContent = '저장 중...'; btn.disabled = true;
-  if (A.sc.eid) { const i = A.rounds.findIndex(r => sameId(r.id, A.sc.eid)); if (i >= 0) A.rounds[i] = rd; else A.rounds.unshift(rd); }
-  else A.rounds.unshift(rd);
-  A.sc.eid = rd.id;                                // ★ 화면에 머무르므로 같은 라운드를 계속 수정하도록 id 유지(중복 저장 방지)
-  markSaved(rd);                                   // 동기화 실패해도 다음 로드에서 안 되돌아가게 기록
-  const r = await pushRounds();
-  toast(r.ok ? '✅ 저장 완료' : (r.__unsafe ? '✅ 기기에 저장됨 · 연결 후 자동 동기화' : '⚠️ 저장됐지만 동기화 실패'));
-  setSaveHint(r.ok ? '저장됨 ✓' : '기기에 저장됨 · 연결되면 자동 동기화');
+  // disabled 로 막으면 눌러도 아무 반응이 없어 안내를 띄울 수 없으므로, 버튼은 살려 두고 모양(saving)만 바꾼다
+  const btn = Q('sv'); btn.textContent = '저장 중...'; btn.classList.add('saving');
+  _saving = true;
+  try {
+    if (A.sc.eid) { const i = A.rounds.findIndex(r => sameId(r.id, A.sc.eid)); if (i >= 0) A.rounds[i] = rd; else A.rounds.unshift(rd); }
+    else A.rounds.unshift(rd);
+    A.sc.eid = rd.id;                                // ★ 화면에 머무르므로 같은 라운드를 계속 수정하도록 id 유지(중복 저장 방지)
+    markSaved(rd);                                   // 동기화 실패해도 다음 로드에서 안 되돌아가게 기록
+    const r = await pushRounds();
+    toast(r.ok ? '✅ 저장 완료' : (r.__unsafe ? '✅ 기기에 저장됨 · 연결 후 자동 동기화' : '⚠️ 저장됐지만 동기화 실패'));
+    setSaveHint(r.ok ? '저장됨 ✓' : '기기에 저장됨 · 연결되면 자동 동기화');
+  } finally { _saving = false; btn.classList.remove('saving'); }
   btn.disabled = false;
   if (rd.scores.every(x => x > 0)) {               // 18홀 다 채우고 저장했으면 이 라운드의 분석 화면으로 바로 이동
     A.sc.course = null; A.sc.eid = null; A.sc.ro = false;

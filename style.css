@@ -82,7 +82,7 @@ html,body{background:var(--bg);height:100%;overflow:hidden;overflow-x:hidden;tou
 .fi{text-align:center}.fl{font-size:9px;color:var(--t2);font-weight:600;text-transform:uppercase;white-space:nowrap}.fv{font-size:18px;font-weight:700;color:var(--t);margin-top:2px}
 .fv.r{color:var(--r)}.fv.g{color:var(--g)}
 .sv{background:var(--g);border:none;border-radius:12px;color:#000;font-size:15px;font-weight:700;cursor:pointer;padding:8px 16px;min-height:44px;min-width:80px}
-.sv.done{background:#fff;color:#000;box-shadow:0 0 0 2.5px var(--g)}.sv:disabled{background:var(--bg3);color:var(--t3);cursor:default;box-shadow:none}
+.sv.done{background:#fff;color:#000;box-shadow:0 0 0 2.5px var(--g)}.sv:disabled,.sv.saving{background:var(--bg3);color:var(--t3);cursor:default;box-shadow:none}
 /* STATS */
 .sg2{display:flex;background:var(--bg3);border-radius:12px;padding:3px;margin-bottom:16px;border:1.5px solid #5a5a5e}
 .sg2 button{flex:1;padding:10px;border-radius:9px;border:none;font-size:15px;font-weight:700;cursor:pointer;background:transparent;color:#aaa;min-height:44px}
