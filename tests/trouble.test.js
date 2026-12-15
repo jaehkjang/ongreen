@@ -34,8 +34,8 @@ vm.runInContext([
   'function roundPars(r) { return r.holePars; }',
   'const MULL_HZ = 2, MULL_OB = 3;',
   'function renderSC() {} function autoSaveSC() {} function toast() {}',
-  extractFn(STAT, 'onRegOf'), extractFn(STAT, 'trbOf'), extractFn(STAT, 'trbMulOf'), extractFn(STAT, 'trbCountOf'), extractFn(STAT, 'trbMulCountOf'), extractFn(STAT, 'troubleStats'),
-  extractFn(APP, 'getH'), extractFn(APP, 'puttTotal'), extractFn(APP, 'buildRound'), extractFn(APP, 'teeState'), extractFn(APP, 'setTee'), extractFn(APP, 'teePenOf'), extractFn(APP, 'recalcHole'),
+  extractFn(STAT, 'onRegOf'), extractFn(STAT, 'trbOf'), extractFn(STAT, 'trbMulOf'), extractFn(STAT, 'trbHoleCount'), extractFn(STAT, 'trbCountOf'), extractFn(STAT, 'trbMulCountOf'), extractFn(STAT, 'troubleStats'),
+  extractFn(APP, 'getH'), extractFn(APP, 'puttTotal'), extractFn(APP, 'buildRound'), extractFn(APP, 'teeState'), extractFn(APP, 'trbAllowed'), extractFn(APP, 'setTee'), extractFn(APP, 'teePenOf'), extractFn(APP, 'recalcHole'),
   'var A = { sc: {} };',
   'this.setA = v => { A = v; }; this.getA = () => A;',
   'this.troubleStats = troubleStats; this.trbCountOf = trbCountOf; this.trbMulCountOf = trbMulCountOf; this.buildRound = buildRound; this.setTee = setTee;',
@@ -96,11 +96,23 @@ t('openSC 가 저장된 trbArr 를 복원(다시 저장해도 안 사라짐)', (
   assert(/A\.sc\.trb = \[\.\.\.\(r\.trbArr \|\| Array\(18\)\.fill\(0\)\)\]/.test(body), 'openSC 에 A.sc.trb 복원 줄이 없습니다');
   assert(/A\.sc\.trbM = \[\.\.\.\(r\.trbMulArr \|\| Array\(18\)\.fill\(0\)\)\]/.test(body), 'openSC 에 A.sc.trbM 복원 줄이 없습니다');
 });
-t('새 라운드를 시작하는 모든 곳에서 trb 도 초기화', () => {
-  const missResets = (APP.match(/A\.sc\.miss = Array\(18\)\.fill\(''\)/g) || []).length;
-  const trbResets = (APP.match(/A\.sc\.trb = Array\(18\)\.fill\(0\)/g) || []).length;
-  const trbMResets = (APP.match(/A\.sc\.trbM = Array\(18\)\.fill\(0\)/g) || []).length;
-  assert(missResets > 0 && trbResets === missResets && trbMResets === missResets, `miss 초기화 ${missResets}곳 · trb ${trbResets}곳 · trbM ${trbMResets}곳`);
+t('새 라운드를 시작하는 모든 곳에서 홀 입력칸을 resetScHoles 한 곳으로 비움(trb·trbM 포함)', () => {
+  // 새 라운드 시작 경로(goSelectCourse · 코스 확정)가 모두 resetScHoles() 를 부르고, 따로 칸을 비우는 줄이 남아 있지 않은지
+  assert(/resetScHoles\(\)/.test(extractFn(APP, 'goSelectCourse')), 'goSelectCourse 가 resetScHoles 를 안 부름');
+  assert((APP.match(/resetScHoles\(\);/g) || []).length >= 2, '코스 확정 경로가 resetScHoles 를 안 부름');
+  assert(!/A\.sc\.scores = Array\(18\)/.test(APP), '홀 칸을 따로 비우는 줄이 남아 있음(누락 위험)');
+  // 실제로 돌려서: 직전 라운드 값이 남은 상태 → 전부 빈 값
+  const ctx2 = { Array, Object }; vm.createContext(ctx2);
+  vm.runInContext(extractFn(APP, 'resetScHoles') + '\nvar A = { sc: {} }; this.A = A; this.reset = resetScHoles;', ctx2);
+  const sc = ctx2.A.sc; ['scores', 'og', 'mulli', 'tp', 'xhz', 'xob', 'trb', 'trbM'].forEach(k => { sc[k] = Array(18).fill(1); });
+  sc.miss = Array(18).fill('rough'); sc.ap = Array(18).fill('ok'); sc.teeSel = Array(18).fill('ob'); sc.gir = Array(18).fill(true); sc.fir = Array(18).fill(true); sc.putts = Array(18).fill(3);
+  ctx2.reset();
+  const want = { scores: 0, putts: 2, og: 0, gir: false, fir: false, mulli: 0, tp: 0, teeSel: null, miss: '', xhz: 0, xob: 0, ap: '', trb: 0, trbM: 0 };
+  Object.entries(want).forEach(([k, v]) => assert(Array.isArray(sc[k]) && sc[k].length === 18 && sc[k].every(x => x === v), `${k} 가 안 비워짐: ${JSON.stringify(sc[k])}`));
+  // buildRound 가 읽는 홀 칸이 모두 비워지는지(칸을 새로 늘리고 여기 빠뜨리면 실패)
+  const used = new Set((extractFn(APP, 'buildRound').match(/A\.sc\.(\w+)/g) || []).map(x => x.slice(5)));
+  ['course', 'li', 'date', 'wx', 'partner', 'memo', 'eid', 'holeEdits'].forEach(k => used.delete(k));
+  used.forEach(k => assert(k in want, `buildRound 가 저장하는 A.sc.${k} 를 resetScHoles 가 안 비움`));
   assert(/sc: \{[\s\S]*?trb: Array\(18\)\.fill\(0\)/.test(APP), '앱 시작 상태(A.sc)에 trb 가 없습니다');
   assert(/sc: \{[\s\S]*?trbM: Array\(18\)\.fill\(0\)/.test(APP), '앱 시작 상태(A.sc)에 trbM 이 없습니다');
 });

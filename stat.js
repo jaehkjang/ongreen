@@ -540,8 +540,9 @@ function estHandicap(rsChrono) {
 // ── 손실 타수: OB 1회=2타·해저드 1회=1타로 환산(멀리건은 벌타 없어 제외). tpArr 에서 바로 계산하므로
 // 이 기능 이전에 저장된 옛 라운드도(그때부터 해저드/OB 구분이 없었다면 전부 해저드로 잡히지만) 문제없이 동작한다.
 function obCountOf(r) { return (r.tpArr || []).reduce((a, t) => a + (t === 2 ? 1 : 0), 0); }
-function trbMulCountOf(r) { const hp = roundPars(r), sc = r.scores || []; let c = 0; for (let i = 0; i < 18; i++) if (sc[i] > 0 && trbMulOf(r, i, hp[i] || 4)) c++; return c; }
-function trbCountOf(r) { const hp = roundPars(r), sc = r.scores || []; let c = 0; for (let i = 0; i < 18; i++) if (sc[i] > 0 && trbOf(r, i, hp[i] || 4)) c++; return c; }
+function trbHoleCount(r, f) { const hp = roundPars(r), sc = r.scores || []; let c = 0; for (let i = 0; i < 18; i++) if (sc[i] > 0 && f(r, i, hp[i] || 4)) c++; return c; }   // 입력한 홀 중 f 가 참인 홀 수
+function trbCountOf(r) { return trbHoleCount(r, trbOf); }        // 첫 티샷 트러블 홀 수(.map(trbCountOf) 로도 쓰므로 인자는 r 하나만)
+function trbMulCountOf(r) { return trbHoleCount(r, trbMulOf); }  // 멀리건 뒤 트러블 홀 수
 function hzCountOf(r) { return (r.tpArr || []).reduce((a, t) => a + (t === 1 ? 1 : 0), 0); }
 function lossStrokesOf(r) { return obCountOf(r) * 2 + hzCountOf(r); }
 // 저장된 r.gir·r.fir(%) 와 같은 기준의 홀 수 — FIR 은 멀리건 홀 제외(첫 샷 기준, app.js 저장식과 동일)

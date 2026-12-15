@@ -31,7 +31,7 @@ vm.createContext(ctx);
 vm.runInContext([
   'const MULL_HZ = 2, MULL_OB = 3;',
   'var toasts = []; function toast(m) { toasts.push(m); } function renderSC() {} function autoSaveSC() {}',
-  extractFn(APP, 'getH'), extractFn(APP, 'teeState'), extractFn(APP, 'setTee'), extractFn(APP, 'teePenOf'), extractFn(APP, 'ogDefault'),
+  extractFn(APP, 'getH'), extractFn(APP, 'teeState'), extractFn(APP, 'trbAllowed'), extractFn(APP, 'setTee'), extractFn(APP, 'teePenOf'), extractFn(APP, 'ogDefault'),
   extractFn(APP, 'recalcHole'), extractFn(APP, 'confirmPar'), extractFn(APP, 'ogAdj'),
   'var A = { sc: {} };',
   'this.setA = v => { A = v; toasts = []; }; this.getA = () => A; this.getToasts = () => toasts;',
@@ -141,6 +141,44 @@ t('멀리건 켜기·끄기, 첫 샷 종류(해저드/OB) 고르기는 벌타를
 t('멀리건 + 다시 친 샷 해저드에서 멀리건을 꺼도 해저드 벌타는 그대로 (+1 유지)', () => {
   const sc = entered(2, 2); setTee(0, 'mull'); setTee(0, 'hazard'); setTee(0, 'mull');
   assert(sc.og[0] === 3 && sc.tp[0] === 1, JSON.stringify([sc.og[0], sc.tp[0]]));
+});
+
+console.log('\n이어서 입력하는 라운드(임시저장·수정)');
+// openSC 를 실제로 돌린다(화면 함수는 빈 껍데기). 입력 전 홀의 og 가 0(미입력)으로 복원돼야
+// 해저드·OB 를 골라도 그 홀이 스코어가 들어간 홀로 바뀌지 않는다.
+const oc = { console, Math, Array, Object, JSON, clearTimeout };
+vm.createContext(oc);
+vm.runInContext([
+  'const MULL_HZ = 2, MULL_OB = 3; let _asTimer = null;',
+  'const el = () => ({ style: {}, textContent: "", innerHTML: "", scrollTop: 0 });',
+  'function Q() { return el(); } function setSaveHint() {} function halfSegHTML() { return ""; } function renderSC() {} function autoSaveSC() {} function showPg() {} function toast() {}',
+  'function findCourse() { return null; } function roundPars(r) { return r.holePars; }',
+  extractFn(APP, 'openSC'), extractFn(APP, 'deriveTeeSel'), extractFn(APP, 'getH'), extractFn(APP, 'teeState'), extractFn(APP, 'trbAllowed'), extractFn(APP, 'setTee'),
+  extractFn(APP, 'teePenOf'), extractFn(APP, 'ogDefault'), extractFn(APP, 'recalcHole'),
+  'var A = { sc: {}, official: [], allCourses: () => [], rounds: [] };',
+  'this.A = A; this.openSC = openSC; this.setTee = setTee; this.ogDefault = ogDefault;',
+].join('\n'), oc);
+function draft() {   // 1~3번 홀만 입력한 임시저장 라운드(파4)
+  const sc = Array(18).fill(0); sc[0] = 4; sc[1] = 5; sc[2] = 6;
+  const pu = Array(18).fill(2);
+  return { id: 7, isDraft: true, date: '2026.12.15', courseId: 1, courseName: 'A', layoutNames: ['동', '서'], holePars: Array(18).fill(4),
+    scores: sc, puttsArr: pu, girArr: sc.map((s, i) => i === 0), firArr: Array(18).fill(false), mulliArr: Array(18).fill(0), tpArr: Array(18).fill(0) };
+}
+t('openSC: 입력한 홀은 og = 스코어 − 퍼트, 입력 전 홀은 0', () => {
+  oc.A.rounds = [draft()]; oc.openSC(7, false);
+  const og = oc.A.sc.og;
+  assert(og[0] === 2 && og[1] === 3 && og[2] === 4 && og.slice(3).every(x => x === 0), JSON.stringify(og));
+});
+t('이어서 입력: 입력 전 홀에서 OB 를 골라도 스코어가 생기지 않고 미리보기만 +2', () => {
+  oc.A.rounds = [draft()]; oc.openSC(7, false);
+  oc.setTee(5, 'ob');
+  assert(oc.A.sc.scores[5] === 0 && oc.A.sc.og[5] === 0, JSON.stringify([oc.A.sc.scores[5], oc.A.sc.og[5]]));
+  assert(oc.ogDefault(5) === 4, String(oc.ogDefault(5)));
+});
+t('이어서 입력: 입력한 홀에서 OB 를 고르면 +2 (og 2 → 4 · 스코어 6)', () => {
+  oc.A.rounds = [draft()]; oc.openSC(7, false);
+  oc.setTee(0, 'ob');
+  assert(oc.A.sc.og[0] === 4 && oc.A.sc.scores[0] === 6, JSON.stringify([oc.A.sc.og[0], oc.A.sc.scores[0]]));
 });
 
 console.log(`\n결과: ${pass}개 통과 · ${fail}개 실패`);

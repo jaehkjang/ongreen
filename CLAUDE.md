@@ -18,8 +18,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - `node tests/backend.test.js` — 서버(`backend/Apps_Script.gs`) 라운드 저장 안전장치 검사. 실제 소스를 가짜 구글 시트(`tests/gas-mock.js`) 위에서 돌립니다. **`saveRounds_`·`getRounds_`·`deleteUser_`·복구(`recover*`·`xlsxSheetRows_`)를 고칠 때 반드시 돌리세요.**
   - `node tests/blowup.test.js` — 블로업 원인 분해(`blowupPartsOf`, `stat.js`)의 원인별 타수 합 = 홀 오버파 검사. `blowupPartsOf` 를 고칠 때 돌리세요.
   - `node tests/loss-split.test.js` — 구간별 손실타수(`analyze`, `stat.js`) 검사: 드라이버+아이언+숏게임+퍼팅 합 = 오버파, 해저드·OB 1회당 손실 고정(1·2타, 멀리건 뒤 포함), 벌타 때문에만 그린을 놓친 홀은 칩 1타를 빼지 않고 업앤다운에서도 뺌(`onRegOf`), 레귤러온 안 홀인 = 아이언 이득, 옛 기록 티샷 미스 = 러프. `analyze`·`onRegOf`·`DRIVE_CATS` 를 고칠 때 돌리세요.
-  - `node tests/trouble.test.js` — 🌲 티샷 트러블(v12.80.0)·멀리건 뒤 트러블(v12.81.0) 검사: `trbArr`·`trbMulArr` 저장(`buildRound`)·복원(`openSC`)·새 라운드 초기화, 입력(`setTee` 트러블·멀리건·해저드/OB 전환), 옛 기록 제외, `troubleStats` 집계. `trbOf`·`trbMulOf`·`trbCountOf`·`troubleStats`·`setTee`·`buildRound` 의 트러블 부분을 고칠 때 돌리세요.
-  - `node tests/tee-penalty.test.js` — 티샷 해저드 +1 · OB +2 벌타 자동 반영(v12.82.0) 검사: 이미 입력한 홀은 고르기·바꾸기·풀기 때 차이만큼 `og` 조정(1~10), 입력 전 홀은 미리보기(`ogDefault`)·원터치 확정(`confirmPar`)·`ogAdj` 에 포함, 멀리건 뒤 다시 친 샷 포함·멀리건 토글은 무관. `teePenOf`·`ogDefault`·`setTee`·`confirmPar`·`ogAdj`·`recalcHole` 을 고칠 때 돌리세요.
+  - `node tests/trouble.test.js` — 🌲 티샷 트러블(v12.80.0)·멀리건 뒤 트러블(v12.81.0) 검사: `trbArr`·`trbMulArr` 저장(`buildRound`)·복원(`openSC`)·새 라운드 초기화, 입력(`setTee` 트러블·멀리건·해저드/OB 전환), 옛 기록 제외, `troubleStats` 집계. `trbOf`·`trbMulOf`·`trbCountOf`·`troubleStats`·`setTee`·`buildRound` 의 트러블 부분, 새 라운드 칸 비우기(`resetScHoles`)를 고칠 때 돌리세요. A.sc 에 홀별 칸을 새로 늘리면 `resetScHoles` 에도 넣으세요(테스트가 `buildRound` 와 대조).
+  - `node tests/tee-penalty.test.js` — 티샷 해저드 +1 · OB +2 벌타 자동 반영(v12.82.0) 검사: 이미 입력한 홀은 고르기·바꾸기·풀기 때 차이만큼 `og` 조정(1~10), 입력 전 홀은 미리보기(`ogDefault`)·원터치 확정(`confirmPar`)·`ogAdj` 에 포함, 멀리건 뒤 다시 친 샷 포함·멀리건 토글은 무관. 다시 연 라운드(`openSC`)의 입력 전 홀은 og 0. `teePenOf`·`ogDefault`·`setTee`·`confirmPar`·`ogAdj`·`recalcHole`·`openSC` 의 og 복원을 고칠 때 돌리세요.
   - **자동 실행(CI)**: `.github/workflows/test.yml` 이 PR 과 `main` 푸시마다 위 7개 테스트와 문법 검사(`node --check`)를 돌립니다. 테스트를 새로 만들면 여기에도 한 줄 추가하세요.
 
 ## 아키텍처 (방 비유)
