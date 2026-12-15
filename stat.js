@@ -29,7 +29,8 @@ function cntCard(cnt, p, l, many, unit) { return `<div class="sc"><span class="s
 //   해저드·OB 는 벌타가 기록된 정확한 숫자라 본인 기록으로 추정하지 않고 항상 고정값(1타·2타)을 쓴다(v12.70.1).
 //   추정값을 쓰면 추정 오차가 그대로 아이언 손실로 넘어가 "아이언 이득(−)"처럼 보이는 일이 있었다.
 //   러프·벙커·멀리건은 벌타가 없어 본인 기록으로 추정한다(표본이 적으면 고정값 0 쪽으로 당김).
-const DRIVE_CATS = [['rough', '러프', 0, false], ['bunker', '벙커', 0, false], ['hazard', '해저드', 1, true], ['ob', 'OB', 2, true], ['mull', '멀리건', 0, false]];
+//   트러블(v12.80.0) = 정타 실패·구원 필요 티샷(페어웨이·러프·벙커 위에 겹쳐 켜는 표시) — 러프·벙커처럼 본인 기록으로 추정한다.
+const DRIVE_CATS = [['rough', '러프', 0, false], ['bunker', '벙커', 0, false], ['trb', '트러블', 0, false], ['hazard', '해저드', 1, true], ['ob', 'OB', 2, true], ['mull', '멀리건', 0, false]];
 const DRIVE_K = 5;   // 고정값의 무게(홀 수 환산). 본인 기록이 이만큼 쌓이면 실측값과 고정값을 반반 섞고, 더 쌓일수록 실측값 쪽으로 옮겨감
 // 벌타를 빼고 보면 레귤러온 안에 들어왔는지 — ex: 레귤러온(파−2) 대비 온그린까지 초과 타수, pen: 그 홀 벌타 합(티샷+티샷 외)
 //   그린을 놓쳤어도 늦어진 타수가 전부 벌타 때문이면(예: 파4 티샷 해저드 → 3온) 칩을 친 게 아니므로
@@ -37,12 +38,18 @@ const DRIVE_K = 5;   // 고정값의 무게(홀 수 환산). 본인 기록이 �
 function onRegOf(gir, ex, pen) { return !!gir || ex - pen <= 0; }
 // 멀리건 받은 첫 샷의 종류(mulliArr 값): 1 = 종류 모름(옛 기록·미선택) · 2 = 해저드 · 3 = OB (v12.72.0). 0 이 아니면 모두 "멀리건 받음"
 const MULL_HZ = 2, MULL_OB = 3;
+// 🌲 티샷 트러블(v12.80.0): 파4·5 첫 티샷이 정타가 안 맞았거나 구원이 필요한 곳으로 간 홀(trbArr 1).
+//   FIR·티샷 안정성처럼 "첫 샷 기준"이라, 첫 샷이 벌타였던 홀(해저드·OB·멀리건)과 파3(파가 바뀐 경우 포함)은 트러블로 보지 않는다.
+//   trbArr 가 없는 옛 기록은 "트러블 없음"이 아니라 "기록 안 함"이라, 트러블 통계(troubleStats)는 trbArr 가 있는 라운드만 쓴다.
+function trbOf(r, i, par) { return par > 3 && !((r.tpArr || [])[i]) && !((r.mulliArr || [])[i]) && !!((r.trbArr || [])[i]); }
 // 파4·5 티샷 결과 분류. 미선택 · 옛 기록의 구분 불가 미스는 null
 //   벌타(OB·해저드)가 있으면 멀리건 여부와 상관없이 그 벌타 칸으로(v12.72.0) — 멀리건 뒤 다시 친 샷이 OB 면 OB 2타를 드라이버 몫으로
-function teeCatOf(fir, mull, tpv, missT) {
+//   트러블(trbOf — 벌타·멀리건 홀은 이미 false)은 페어웨이·러프·벙커보다 먼저(v12.80.0) — 트러블 홀이 러프·벙커 평균에 섞이지 않게
+function teeCatOf(fir, mull, tpv, missT, trb) {
   if (tpv === 2) return 'ob';
   if (tpv === 1) return 'hazard';
   if (mull) return 'mull';
+  if (trb) return 'trb';
   if (fir) return 'fw';
   return (missT === 'rough' || missT === 'bunker') ? missT : null;
 }
@@ -103,7 +110,7 @@ function analyze(rounds) {
       // ── 2) 드라이버(파4·5만): 티샷 결과별로 "온그린까지 타수 − 레귤러온 타수(파−2)"를 모아, 페어웨이 홀 대비 몇 타 더 걸렸는지로 손실 추정
       //    (홀 스코어가 아니라 온그린까지 타수를 써서 퍼팅 결과가 드라이버 손실에 섞이지 않게 한다)
       // 결과 미선택 홀은 null → 드라이버 손실 계산에서 제외. 옛 기록의 구분 불가 미스(페어웨이·벌타·멀리건 아님)는 러프로 계산
-      const cat = par > 3 ? teeCatOf(fi[i], mull, tpv, (oldMiss && !fi[i] && !tpv && !mull) ? 'rough' : missT) : null;
+      const cat = par > 3 ? teeCatOf(fi[i], mull, tpv, (oldMiss && !fi[i] && !tpv && !mull) ? 'rough' : missT, trbOf(r, i, par)) : null;
       if (par > 3) {
         par45++;
         if (fi[i] && !mull && !tpv) fwHit++;
@@ -218,7 +225,7 @@ function lossSummaryHTML(a) {
   if (!a.n) return '';
   // [이름, 값(라운드당 타수), 색, 고정값 추정 여부, 무엇을 센 타수인지]
   const items = [
-    ['🚗 드라이버', a.driveLossRound, 'var(--r)', a.driveApprox, '티샷이 러프·벙커·해저드·OB로 가서 잃은 타수'],   // 드라이버 카드와 같은 값(analyze 단일 소스)
+    ['🚗 드라이버', a.driveLossRound, 'var(--r)', a.driveApprox, '티샷이 러프·벙커·트러블·해저드·OB로 가서 잃은 타수'],   // 드라이버 카드와 같은 값(analyze 단일 소스)
     ['🎯 아이언·웨지', a.ironLossRound, 'var(--a)', false, '그린에 올리기까지 더 친 타수'],
     ['⛳ 숏게임', a.shortLossRound, 'var(--b)', false, '그린을 놓친 뒤 칩+1퍼트로 못 막아 잃은 타수'],
     ['🍩 퍼팅', a.puttLossRound, 'var(--p)', false, '레귤러온한 홀에서 2퍼트보다 더 친 타수'],
@@ -234,7 +241,7 @@ function lossSummaryHTML(a) {
   return `<div class="lbl">📉 손실타수 한눈에 보기</div><div class="cb">
     <div style="font-size:12px;color:var(--t2);line-height:1.55;margin-bottom:4px">숫자는 모두 <b style="color:var(--t)">타수</b>예요 — 한 라운드에 그 구간 때문에 파보다 <b style="color:var(--t)">평균 몇 타를 더 쳤는지</b>를 뜻해요. (예: +3타 = 라운드마다 3타를 잃음, −1타 = 1타를 번 것)</div>
     ${body}
-    <div style="font-size:10.5px;color:var(--t3);line-height:1.6;margin-top:8px">한 타는 한 구간에만 세서 겹치지 않아요 → 네 구간 합계 <b style="color:var(--t2)">${nfs(total)}타</b> = 내 라운드 평균 오버파 <b style="color:var(--t2)">${nfs(a.vsRound)}타</b>.<br><b style="color:var(--t2)">가장 크게 새는 곳: ${worst[0]}</b>${items.some(x => x[3]) ? '<br>* 드라이버의 러프·벙커·멀리건 손실은 기록이 적어 고정값(0타) 비중이 커요' : ''}</div></div>`;
+    <div style="font-size:10.5px;color:var(--t3);line-height:1.6;margin-top:8px">한 타는 한 구간에만 세서 겹치지 않아요 → 네 구간 합계 <b style="color:var(--t2)">${nfs(total)}타</b> = 내 라운드 평균 오버파 <b style="color:var(--t2)">${nfs(a.vsRound)}타</b>.<br><b style="color:var(--t2)">가장 크게 새는 곳: ${worst[0]}</b>${items.some(x => x[3]) ? '<br>* 드라이버의 러프·벙커·트러블·멀리건 손실은 기록이 적어 고정값(0타) 비중이 커요' : ''}</div></div>`;
 }
 // ════════════════════════════════════════
 // 5구간 카테고리 카드 (라운드 상세 · 통계 화면 공용 — analyze() 결과 하나로 5개를 그린다)
@@ -280,7 +287,7 @@ function driverHTML(a) {
     <span style="flex:1;font-size:10.5px;color:var(--t3);overflow:hidden;text-overflow:ellipsis">${c.n}회 × 1회당 ${nf(c.cost)}타 · ${c.exact ? '벌타 그대로' : `내 기록 ${c.realPct}%`}</span>
     <b style="color:${c.lossRound > 0 ? 'var(--r)' : 'var(--t2)'}">${nf(c.lossRound)}타</b></div>`).join('');
   const breakdown = used.length ? `<div class="cb"><div class="cbt" style="margin-bottom:6px">어떤 미스가 몇 타를 먹었나 (라운드 평균)</div>${rows}
-    ${a.driveApprox ? `<div style="font-size:10px;color:var(--t3);line-height:1.5;margin-top:4px">* 러프·벙커·멀리건은 아직 기록이 적어 1회당 손실의 절반 이상을 고정값(0타)으로 채웠어요. 라운드가 쌓일수록 내 기록 비중이 커져요.</div>` : ''}</div>` : '';
+    ${a.driveApprox ? `<div style="font-size:10px;color:var(--t3);line-height:1.5;margin-top:4px">* 러프·벙커·트러블·멀리건은 아직 기록이 적어 1회당 손실의 절반 이상을 고정값(0타)으로 채웠어요. 라운드가 쌓일수록 내 기록 비중이 커져요.</div>` : ''}</div>` : '';
   return `<div class="lbl">🚗 드라이버 안정성 (Driver · 파4·5)</div><div class="sgd">
     ${cntCard(a.fwHit / a.n, a.firPct, 'FIR', a.n > 1, '홀')}
     ${statCard(nf(a.driveLossRound) + '타' + (a.driveApprox ? '*' : ''), '', '드라이버 손실/R')}</div>
@@ -288,9 +295,99 @@ function driverHTML(a) {
   ${explainBox('드라이버 손실 타수는 어떻게 계산하나요?', `<b>뜻</b> — 티샷 때문에 라운드마다 잃은 타수예요.<br>
     <b>계산</b> — 티샷 결과별 <b>1회당 손실 × 횟수</b>를 더해요.<br>
     · 해저드 <b>1타</b> · OB <b>2타</b> (벌타 그대로)<br>
-    · 러프·벙커·멀리건 — 페어웨이 홀보다 온그린까지 평균 몇 타 더 걸렸는지 (내 기록 기준 · 기록이 적으면 0타 쪽으로 보정)<br>
+    · 러프·벙커·트러블·멀리건 — 페어웨이 홀보다 온그린까지 평균 몇 타 더 걸렸는지 (내 기록 기준 · 기록이 적으면 0타 쪽으로 보정)<br>
+    · 🌲 트러블을 켠 홀은 러프·벙커·페어웨이가 아니라 트러블로 세요(멀리건·해저드·OB 가 있으면 그쪽이 먼저)<br>
     <b>예</b>) 해저드 2번 + OB 1번 = 1×2 + 2×1 = <b>4타</b> · 러프 1회당 0.4타 × 4번 = <b>1.6타</b><br>
     <b>참고</b> — 퍼트는 안 섞여요. 멀리건 뒤 다시 친 샷이 OB·해저드면 그 벌타로 세요. 티샷 결과를 고르지 않은 홀은 빠지고, 러프·벙커 구분이 없던 옛 기록(v12.37 이전)의 티샷 미스는 러프로 봐요(현재 ${a.driveKnown}/${a.par45}홀 반영).`)}`;
+}
+// ════════════════════════════════════════
+// 🌲 티샷 트러블 (v12.80.0) — 정타가 안 맞았거나 구원(레이업·탈출)이 필요한 곳으로 간 파4·5 티샷
+// 저장된 trbArr(0/1)를 기존 홀 기록(스코어·퍼팅·GIR·FIR·러프/벙커·벌타)과 엮어 빈도·비용·회복력·패턴(파4/파5 · 전반/후반)을 낸다.
+// trbArr 가 없는 옛 라운드는 "트러블 없음"이 아니라 "기록 안 함"이라 통째로 뺀다(비율이 거짓으로 낮아지지 않게).
+// ════════════════════════════════════════
+function troubleStats(rounds) {
+  const rs = (rounds || []).filter(r => !r.isDraft && Array.isArray(r.trbArr));
+  const grp = () => ({ n: 0, vs: 0, gir: 0, ex: 0 });
+  const rate = () => ({ n: 0, t: 0 });
+  const S = { rounds: rs.length, par45: 0, trb: 0, fwHit: 0, fwReal: 0,
+    type: { fw: 0, rough: 0, bunker: 0, unsel: 0 },           // 트러블 홀의 티샷 결과(페어웨이·러프·벙커·미선택)
+    T: grp(), N: grp(),                                       // 트러블 홀 vs 일반 홀(트러블·티샷 벌타·멀리건 없는 파4·5)
+    sv: { par: 0, bogey: 0, blow: 0, xpen: 0, miss: 0, upd: 0 },   // 트러블 홀 회복력
+    byPar: { 4: rate(), 5: rate() }, half: [rate(), rate()] };   // 패턴: 파4/파5 · 전반(1~9)/후반(10~18) 트러블 비율
+  rs.forEach(r => {
+    const hp = roundPars(r), sc = r.scores || [], pa = r.puttsArr || [], gi = r.girArr || [], fi = r.firArr || [];
+    const mu = r.mulliArr || [], tpa = r.tpArr || [], mi = r.missArr || [], xh = r.xhzArr || [], xo = r.xobArr || [];
+    for (let i = 0; i < 18; i++) {
+      const s = sc[i]; if (!(s > 0)) continue;
+      const par = hp[i] || 4; if (par <= 3) continue;
+      const tpv = tpa[i] || 0, mull = mu[i] || 0, putt = pa[i] || 0, d = s - par, ex = s - putt - (par - 2);
+      const t = trbOf(r, i, par);
+      S.par45++;
+      if (fi[i] && !mull) { S.fwHit++; if (!t) S.fwReal++; }   // FIR 은 첫 샷 기준(멀리건 홀 제외, 저장식과 같음)
+      if (S.byPar[par]) { S.byPar[par].n++; if (t) S.byPar[par].t++; }
+      const hf = S.half[i < 9 ? 0 : 1]; hf.n++; if (t) hf.t++;
+      const g = t ? S.T : (!tpv && !mull ? S.N : null);
+      if (g) { g.n++; g.vs += d; g.ex += ex; if (gi[i]) g.gir++; }
+      if (!t) continue;
+      S.trb++;
+      S.type[fi[i] ? 'fw' : mi[i] === 'rough' ? 'rough' : mi[i] === 'bunker' ? 'bunker' : 'unsel']++;
+      if (d <= 0) S.sv.par++;
+      if (d <= 1) S.sv.bogey++;
+      if (d >= 3) S.sv.blow++;
+      const xp = (xo[i] || 0) * 2 + (xh[i] || 0);
+      if (xp) S.sv.xpen++;
+      if (!onRegOf(gi[i], ex, xp)) { S.sv.miss++; if (putt <= 1) S.sv.upd++; }   // 칩을 친 홀만 업앤다운(analyze 와 같은 기준)
+    }
+  });
+  return S;
+}
+// a: 같은 라운드 묶음의 analyze 결과(트러블 1회당 손실) · full: 통계 화면이면 true(트러블 기록이 없을 때 입력 안내를 보여줌)
+//   빈도(트러블·실질 FIR·종류) → 비용(1회당·라운드당 손실, 일반 홀 비교) → 회복력 → 패턴(파4/파5 · 전반/후반)
+function troubleHTML(a, ts, full) {
+  if (!ts.rounds) return full ? `<div class="lbl">🌲 티샷 트러블 (파4·5)</div><div style="font-size:10px;color:var(--t3);margin:-6px 2px 8px;line-height:1.5">💡 스코어 입력 때 파4·5 티샷 결과 아래 <b>🌲 트러블</b>을 켜면(정타 실패 · 구원 필요) 트러블 빈도·손실·회복력이 여기 나와요.</div>` : '';
+  if (!ts.par45) return '';
+  const many = ts.rounds > 1, pc = (x, n) => n ? Math.round(x / n * 100) : null, pcs = (x, n) => n ? pc(x, n) + '%' : '-';
+  const dc = (a.driveCats || []).find(c => c.k === 'trb');
+  const lossR = dc && dc.n ? dc.cost * dc.n / ts.rounds : 0;   // 트러블 기록이 있는 라운드 수로 나눈 라운드당 손실
+  const head = `<div class="lbl">🌲 티샷 트러블 (파4·5)</div><div class="sgd">
+    ${cntCard(ts.trb / ts.rounds, pc(ts.trb, ts.par45), '트러블', many, '홀')}
+    ${cntCard(ts.fwReal / ts.rounds, pc(ts.fwReal, ts.par45), '실질 FIR<br><span style="font-size:10px;color:var(--t3)">트러블 뺀 페어웨이</span>', many, '홀')}
+    ${statCard(dc && dc.n ? nf(dc.cost) + '타' + (dc.approx ? '*' : '') : '-', '', '트러블 1회당 손실')}
+    ${statCard(dc && dc.n ? nf(lossR) + '타' : '-', '', many ? '트러블 손실/R' : '트러블 손실')}</div>`;
+  const explain = explainBox('트러블 통계는 어떻게 계산하나요?', `<b>트러블</b> — 파4·5 티샷이 정타가 안 맞았거나, 다음 샷에 구원(레이업·탈출)이 필요한 곳으로 간 홀이에요. 스코어 입력 때 티샷 결과(페어웨이·러프·벙커)와 함께 🌲 트러블을 켜서 기록해요. 첫 티샷 기준이라 해저드·OB·멀리건 홀(벌타로 이미 잡힘)은 트러블로 세지 않아요.<br>
+    <b>패턴</b> — 파4·파5, 전반(1~9)·후반(10~18) 별로 그 조건의 파4·5 홀 중 트러블 비율.<br>
+    <b>실질 FIR</b> — 페어웨이에 갔어도 트러블을 켠 홀은 뺀 페어웨이 적중률(파4·5 기준, 멀리건 홀 제외).<br>
+    <b>1회당 손실</b> — 트러블 홀이 페어웨이 홀보다 온그린까지 평균 몇 타 더 걸렸는지(드라이버 손실과 같은 방식 · 기록이 적으면 0타 쪽으로 보정, *표시). 트러블 손실은 드라이버 손실에 이미 들어 있어요.<br>
+    <b>일반 홀</b> — 트러블·티샷 해저드·OB·멀리건이 없는 파4·5 홀.<br>
+    <b>업앤다운</b> — 트러블 홀 중 그린을 놓쳐 칩을 친 홀에서 1퍼트 이하로 마무리한 비율.<br>
+    트러블 입력이 생기기 전(v12.80 이전) 라운드는 "트러블 없음"이 아니라 "기록 안 함"이라 모두 빼고 계산해요(현재 ${ts.rounds}라운드 반영).`);
+  if (!ts.trb) return head + `<div class="cb tx-help">아직 🌲 트러블로 기록한 홀이 없어요.</div>` + explain;
+  const bar = (l, v, tot, c) => `<div class="br"><div class="bl" style="white-space:nowrap;width:118px;font-size:11.5px">${l}</div><div class="bt"><div class="bf" style="width:${Math.round(v / tot * 100)}%;background:${c}"><span>${v}</span></div></div></div>`;
+  const tp = ts.type;
+  const typeBox = `<div class="cb"><div class="cbt">어떤 트러블이었나 (${ts.trb}홀)</div>
+    ${bar('페어웨이 + 트러블', tp.fw, ts.trb, 'var(--g)')}${bar('러프 + 트러블', tp.rough, ts.trb, 'var(--a)')}${bar('벙커 + 트러블', tp.bunker, ts.trb, 'var(--p)')}${tp.unsel ? bar('결과 미선택', tp.unsel, ts.trb, 'var(--t3)') : ''}</div>`;
+  const T = ts.T, N = ts.N, avg = (x, n) => n ? nfs(x / n) + '타' : '-';
+  const cmpRow = (l, tv, nv) => `<div style="text-align:left;color:var(--t2)">${l}</div><div style="font-weight:700;color:var(--a)">${tv}</div><div>${nv}</div>`;
+  const cmpBox = `<div class="cb"><div class="cbt">트러블 홀 vs 일반 홀</div>
+    <div style="display:grid;grid-template-columns:1.6fr 1fr 1fr;gap:6px 4px;font-size:12.5px;color:var(--t);text-align:center;align-items:baseline;margin-top:6px">
+      <div></div><div style="font-size:10px;color:var(--t3)">트러블</div><div style="font-size:10px;color:var(--t3)">일반</div>
+      ${cmpRow('홀 수', T.n, N.n)}${cmpRow('평균 오버파', avg(T.vs, T.n), avg(N.vs, N.n))}${cmpRow('GIR', pcs(T.gir, T.n), pcs(N.gir, N.n))}${cmpRow('온그린까지<br><span style="font-size:10px;color:var(--t3)">레귤러온 대비</span>', avg(T.ex, T.n), avg(N.ex, N.n))}
+    </div></div>`;
+  const sv = ts.sv;
+  const svBox = `<div class="cb"><div class="cbt">트러블 뒤 회복력</div><div class="sgd" style="margin-top:6px">
+    ${cntCard(sv.par, pc(sv.par, ts.trb), '파 세이브<br><span style="font-size:10px;color:var(--t3)">파 이하</span>', false, '홀')}
+    ${cntCard(sv.bogey, pc(sv.bogey, ts.trb), '보기 이하로 막음', false, '홀')}
+    ${cntCard(sv.blow, pc(sv.blow, ts.trb), '블로업<br><span style="font-size:10px;color:var(--t3)">트리플보기 이상</span>', false, '홀')}
+    ${cntCard(sv.xpen, pc(sv.xpen, ts.trb), '2차 사고<br><span style="font-size:10px;color:var(--t3)">티샷 외 해저드·OB</span>', false, '홀')}
+    ${sv.miss ? cntCard(sv.upd, pc(sv.upd, sv.miss), `업앤다운<br><span style="font-size:10px;color:var(--t3)">칩 친 ${sv.miss}홀 중</span>`, false, '홀') : ''}</div>
+    <div class="tx-note">💡 2차 사고가 많으면 트러블에서 무리하게 그린을 노린 경우가 많다는 뜻일 수 있어요 — 안전한 곳으로 빼내는 선택을 먼저 해 보세요.</div></div>`;
+  // 패턴: 파4/파5 · 전반/후반 트러블 비율
+  const rr = o => o.n ? `<b style="color:var(--t)">${pc(o.t, o.n)}%</b> <span style="color:var(--t3)">(${o.t}/${o.n})</span>` : '-';
+  const line = (l, html) => `<div style="padding:6px 0;border-bottom:1px solid var(--bg3)"><div style="font-size:11px;color:var(--t3);margin-bottom:2px">${l}</div><div>${html}</div></div>`;
+  const pat = `<div class="cb" style="font-size:12.5px;color:var(--t2);line-height:1.6"><div class="cbt">트러블 패턴 <span style="font-size:11px;color:var(--t3);font-weight:400">· 비율 = 트러블 홀 / 그 조건의 파4·5 홀</span></div>
+    ${line('파 종류', `파4 ${rr(ts.byPar[4])} · 파5 ${rr(ts.byPar[5])}`)}
+    ${line('전반 · 후반', `전반(1~9) ${rr(ts.half[0])} · 후반(10~18) ${rr(ts.half[1])}`)}</div>`;
+  return head + typeBox + cmpBox + svBox + pat + explain;
 }
 function approachHTML(a) {
   if (!a.n) return '';
@@ -420,6 +517,7 @@ function estHandicap(rsChrono) {
 // ── 손실 타수: OB 1회=2타·해저드 1회=1타로 환산(멀리건은 벌타 없어 제외). tpArr 에서 바로 계산하므로
 // 이 기능 이전에 저장된 옛 라운드도(그때부터 해저드/OB 구분이 없었다면 전부 해저드로 잡히지만) 문제없이 동작한다.
 function obCountOf(r) { return (r.tpArr || []).reduce((a, t) => a + (t === 2 ? 1 : 0), 0); }
+function trbCountOf(r) { const hp = roundPars(r), sc = r.scores || []; let c = 0; for (let i = 0; i < 18; i++) if (sc[i] > 0 && trbOf(r, i, hp[i] || 4)) c++; return c; }
 function hzCountOf(r) { return (r.tpArr || []).reduce((a, t) => a + (t === 1 ? 1 : 0), 0); }
 function lossStrokesOf(r) { return obCountOf(r) * 2 + hzCountOf(r); }
 // 저장된 r.gir·r.fir(%) 와 같은 기준의 홀 수 — FIR 은 멀리건 홀 제외(첫 샷 기준, app.js 저장식과 동일)
@@ -442,17 +540,19 @@ const TREND_METRICS = [
   { k: 'gir',   lbl: 'GIR',    low: false, u: '%' },
   { k: 'fir',   lbl: 'FIR',    low: false, u: '%' },
   { k: 'lossStrokes', lbl: '티샷패널티', low: true, u: '타' },   // 티샷 OB·해저드 페널티로 깎아먹은 타수
+  { k: 'trouble', lbl: '트러블', low: true, u: '홀' },   // 라운드당 티샷 트러블 홀 수(v12.80.0 — 트러블 기록이 있는 라운드만)
   { k: 'consist', lbl: '기복', low: true,  u: '' },   // 최근 5R 스코어 편차(작을수록 일정)
 ];
 function setTrend(k) { _trendMetric = k; const w = Q('trend-wrap'); if (w) w.innerHTML = trendWrapHTML(); }
 function trendWrapHTML() {
   const rs = roundsChrono(); const M = TREND_METRICS[_trendMetric] || TREND_METRICS[0];
-  const toggle = `<div class="seg" style="margin-bottom:10px">${TREND_METRICS.map((m, i) => `<button class="sg ${i === _trendMetric ? 'on' : ''}" style="font-size:12.5px;padding:9px 2px;white-space:nowrap" onclick="setTrend(${i})">${m.lbl}</button>`).join('')}</div>`;
+  const toggle = `<div class="seg" style="margin-bottom:10px">${TREND_METRICS.map((m, i) => `<button class="sg ${i === _trendMetric ? 'on' : ''}" style="font-size:11.5px;padding:9px 1px;white-space:nowrap" onclick="setTrend(${i})">${m.lbl}</button>`).join('')}</div>`;
   // 기복(consist)은 라운드별 값이 아니라 최근 5R 스코어 편차의 흐름으로 계산, 손실타수는 tpArr 에서 직접 계산
   const vals = M.k === 'consist' ? rollingSD(rs.map(r => +(r.score || 0)), 5)
     : M.k === 'lossStrokes' ? rs.map(lossStrokesOf)
+    : M.k === 'trouble' ? rs.filter(r => Array.isArray(r.trbArr)).map(trbCountOf)   // 옛 기록(트러블 입력 전)은 0 이 아니라 빼고 그린다
     : rs.map(r => +(r[M.k] || 0));
-  if (vals.length < 2) return toggle + `<div class="cb" style="text-align:center;color:var(--t3);font-size:12px;padding:20px">${M.k === 'consist' ? '라운드가 4개 이상이면 기복 추세가 표시됩니다' : '라운드가 2개 이상이면 추세가 표시됩니다'}</div>`;
+  if (vals.length < 2) return toggle + `<div class="cb" style="text-align:center;color:var(--t3);font-size:12px;padding:20px">${M.k === 'consist' ? '라운드가 4개 이상이면 기복 추세가 표시됩니다' : M.k === 'trouble' ? '트러블을 기록한 라운드(v12.80 이후)가 2개 이상이면 추세가 표시됩니다' : '라운드가 2개 이상이면 추세가 표시됩니다'}</div>`;
   const fmt = v => (M.k === 'gir' || M.k === 'fir') ? Math.round(v) + '%' : (M.k === 'consist' ? '±' + v.toFixed(1) : v.toFixed(1));
   const slope = regSlope(vals);
   const improving = M.low ? slope < -0.05 : slope > 0.05;
@@ -462,7 +562,7 @@ function trendWrapHTML() {
   const vc = better ? 'var(--g)' : 'var(--r)';
   const vTxt = improving ? '개선 중 📈' : worsening ? '주의 필요' : (better ? '정체 (소폭 개선)' : '정체 (소폭 악화)');
   const perR = (slope >= 0 ? '+' : '') + slope.toFixed(2) + (M.u || '');
-  const seg = Math.max(1, Math.min(5, Math.round(rs.length / 3)));
+  const seg = Math.max(1, Math.min(5, Math.round((M.k === 'trouble' ? vals.length : rs.length) / 3)));
   const early = vals.slice(0, seg), recent = vals.slice(-seg);
   const ea = early.reduce((a, b) => a + b, 0) / early.length, ra = recent.reduce((a, b) => a + b, 0) / recent.length;
   const dd = ra - ea, ddGood = M.low ? dd < -0.05 : dd > 0.05;
@@ -539,7 +639,7 @@ function blowupPartsOf(r, i) {
   // 주원인: 가장 많이 잃은 원인(같으면 BLOWUP_CATS 순서 — 벌타를 먼저)
   const main = BLOWUP_CATS.reduce((m, [k]) => v[k] > v[m] ? k : m, BLOWUP_CATS[0][0]);
   const teeMiss = (r.mulliArr || [])[i] ? '멀리건' : tpv === 2 ? 'OB' : tpv === 1 ? '해저드' : par === 3 ? '' : (r.firArr || [])[i] ? '페어웨이' : ((r.missArr || [])[i] === 'rough' ? '러프' : (r.missArr || [])[i] === 'bunker' ? '벙커' : '');
-  return { i, par, s, d, putt, gir, og, xo, xh, teeMiss, v, main };
+  return { i, par, s, d, putt, gir, og, xo, xh, teeMiss, v, main, trb: trbOf(r, i, par) };   // trb: 티샷 트러블에서 시작된 블로업(분해 합에는 영향 없음)
 }
 // 원인 칩에 붙일 짧은 설명(무슨 일이 있었는지)
 function blowupNote(b, k) {
@@ -564,6 +664,7 @@ function blowupHolesHTML(r) {
     const flag = (t, c) => `<span style="display:inline-block;border:1px solid ${c};color:${c};border-radius:6px;padding:1px 6px;font-size:11px;font-weight:700;white-space:nowrap">${t}</span>`;
     const flags = [
       b.v.tee ? flag(`🚨 티샷 ${b.v.tee === 2 ? 'OB' : '해저드'}`, 'var(--r)') : '',
+      b.trb ? flag('🌲 티샷 트러블', 'var(--a)') : '',
       b.xo ? flag(`⚠️ 티샷 외 OB${b.xo > 1 ? ' ×' + b.xo : ''}`, 'var(--p)') : '',
       b.xh ? flag(`⚠️ 티샷 외 해저드${b.xh > 1 ? ' ×' + b.xh : ''}`, 'var(--p)') : '',
       b.putt >= 3 ? flag(`🍩 ${b.putt}퍼트`, 'var(--a)') : '',
@@ -595,13 +696,14 @@ function blowupExplain() {
 function blowupCauseHTML(rounds) {
   const sum = {}, mainN = {}; BLOWUP_CATS.forEach(([k]) => { sum[k] = 0; mainN[k] = 0; });
   const byPar = { 3: 0, 4: 0, 5: 0 }, parN = { 3: 0, 4: 0, 5: 0 };
-  let big = 0, lost = 0;
+  let big = 0, lost = 0, trbBig = 0, trbKnown = 0;   // trbBig: 티샷 트러블에서 시작된 블로업 · trbKnown: 트러블 기록이 있는 라운드(v12.80+)의 블로업
   rounds.forEach(r => {
     const hp = roundPars(r);
     for (let i = 0; i < 18; i++) {
       if ((r.scores || [])[i] > 0 && parN[hp[i] || 4] !== undefined) parN[hp[i] || 4]++;
       const b = blowupPartsOf(r, i); if (!b) continue;
       big++; lost += b.d; mainN[b.main]++;
+      if (Array.isArray(r.trbArr)) { trbKnown++; if (b.trb) trbBig++; }
       if (byPar[b.par] !== undefined) byPar[b.par]++;
       BLOWUP_CATS.forEach(([k]) => { sum[k] += b.v[k]; });
     }
@@ -621,6 +723,7 @@ function blowupCauseHTML(rounds) {
     <div style="font-size:12px;color:var(--t2);line-height:1.55;margin-bottom:4px">라운드당 <b style="color:var(--t)">${nf(big / n)}홀</b>에서 <b style="color:var(--r)">${nf(lost / n)}타</b>를 잃어요. 그 타수가 어디서 나왔는지 원인별로 나누면:</div>
     ${body}
     <div style="font-size:11px;color:var(--t2);line-height:1.6;margin-top:8px">블로업 비율: ${parLine}</div>
+    ${trbBig ? `<div style="font-size:11px;color:var(--t2);line-height:1.6;margin-top:4px">🌲 티샷 트러블에서 시작된 블로업: <b style="color:var(--a)">${trbBig}</b>/${trbKnown}홀 (${Math.round(trbBig / trbKnown * 100)}%)<span style="color:var(--t3)"> · 트러블을 기록한 라운드 기준</span></div>` : ''}
     <div style="font-size:12px;color:var(--t2);line-height:1.6;margin-top:8px;padding:10px 12px;background:var(--bg3);border-radius:10px"><b style="color:${top.c}">가장 큰 원인: ${top.l}</b> (${nfs(top.v)}타)<br>${BLOWUP_TIPS[top.k]}</div>
     <div style="font-size:10px;color:var(--t3);line-height:1.55;margin-top:8px">원인별 타수를 더하면 ${lost}타와 같아요(한 타는 한 원인에만). 주원인 = 그 홀에서 가장 많이 잃은 원인. 홀별 내역은 라운드 상세에서 볼 수 있어요.</div>
     ${blowupExplain()}</div>`;
@@ -927,7 +1030,7 @@ function renderStat(m) {
       const a = analyze(rounds);
       h += lossSummaryHTML(a);
       h += `<div class="lbl">파 종류별</div>${parCrossHTML(rounds)}`;
-      h += teeStabilityHTML(a) + driverHTML(a) + approachHTML(a) + shortGameHTML(a) + xPenaltyHTML(a) + puttingHTML(a);
+      h += teeStabilityHTML(a) + driverHTML(a) + troubleHTML(a, troubleStats(rounds), true) + approachHTML(a) + shortGameHTML(a) + xPenaltyHTML(a) + puttingHTML(a);
     } else {
       // 📈 추세 · 기록
       h += `<div class="lbl">📈 발전 추세 (과거의 나와 비교)</div><div id="trend-wrap">${trendWrapHTML()}</div>`;
