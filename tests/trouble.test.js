@@ -5,6 +5,7 @@
 //    새 라운드를 시작하는 모든 곳에서 trb 를 함께 초기화하는지(옛 라운드 값이 새 라운드로 새지 않게)
 //  · 옛 기록(trbArr 없음)은 "트러블 없음"이 아니라 "기록 안 함"으로 빠지는지
 //  · troubleStats 의 빈도·비교·회복력·패턴(파4/파5 · 전반/후반) 집계
+//  · 멀리건 뒤 트러블(v12.81.0): 첫 티샷 트러블과 따로 저장(trbMulArr)·입력(setTee)·집계(troubleStats.mul)
 //
 // 실행:  node tests/trouble.test.js      (설치할 것 없음 · 프레임워크 없음)
 // ============================================================
@@ -31,13 +32,22 @@ const ctx = { console, Math, Array, Object, Date, JSON };
 vm.createContext(ctx);
 vm.runInContext([
   'function roundPars(r) { return r.holePars; }',
-  extractFn(STAT, 'onRegOf'), extractFn(STAT, 'trbOf'), extractFn(STAT, 'trbCountOf'), extractFn(STAT, 'troubleStats'),
-  extractFn(APP, 'getH'), extractFn(APP, 'puttTotal'), extractFn(APP, 'buildRound'),
+  'const MULL_HZ = 2, MULL_OB = 3;',
+  'function renderSC() {} function autoSaveSC() {}',
+  extractFn(STAT, 'onRegOf'), extractFn(STAT, 'trbOf'), extractFn(STAT, 'trbMulOf'), extractFn(STAT, 'trbCountOf'), extractFn(STAT, 'trbMulCountOf'), extractFn(STAT, 'troubleStats'),
+  extractFn(APP, 'getH'), extractFn(APP, 'puttTotal'), extractFn(APP, 'buildRound'), extractFn(APP, 'teeState'), extractFn(APP, 'setTee'),
   'var A = { sc: {} };',
-  'this.setA = v => { A = v; };',
-  'this.troubleStats = troubleStats; this.trbCountOf = trbCountOf; this.buildRound = buildRound;',
+  'this.setA = v => { A = v; }; this.getA = () => A;',
+  'this.troubleStats = troubleStats; this.trbCountOf = trbCountOf; this.trbMulCountOf = trbMulCountOf; this.buildRound = buildRound; this.setTee = setTee;',
 ].join('\n'), ctx);
-const { troubleStats, trbCountOf, buildRound, setA } = ctx;
+const { troubleStats, trbCountOf, trbMulCountOf, buildRound, setTee, setA, getA } = ctx;
+// 입력 화면 상태(A.sc) — 파4 18홀, 아무것도 안 고름
+function SC(extra) {
+  return Object.assign({ course: { id: 1, name: 'A', layouts: [{ name: '동', holes: Array(9).fill(4) }, { name: '서', holes: Array(9).fill(4) }] }, li: [0, 1],
+    scores: Array(18).fill(4), putts: Array(18).fill(2), gir: Array(18).fill(true), fir: Array(18).fill(false), mulli: Array(18).fill(0),
+    tp: Array(18).fill(0), miss: Array(18).fill(''), teeSel: Array(18).fill(null), xhz: Array(18).fill(0), xob: Array(18).fill(0), ap: Array(18).fill(''),
+    trb: Array(18).fill(0), trbM: Array(18).fill(0) }, extra || {});
+}
 
 let pass = 0, fail = 0;
 function t(name, fn) {
@@ -66,21 +76,33 @@ t('buildRound 가 trbArr 를 그대로 저장', () => {
   trb[2] = 0;
   assert(r.trbArr[2] === 1, '저장본은 입력 배열의 복사본이어야 함(나중 수정이 저장본을 바꾸면 안 됨)');
 });
+t('buildRound 가 멀리건 뒤 트러블(trbMulArr)을 첫 티샷 트러블과 따로 저장 (v12.81.0)', () => {
+  const sc = SC(); sc.mulli[4] = 1; sc.trbM[4] = 1; sc.trb[2] = 1;
+  setA({ sc });
+  const r = buildRound(false);
+  assert(r.trbMulArr.length === 18 && r.trbMulArr[4] === 1 && r.trbMulArr[2] === 0, JSON.stringify(r.trbMulArr));
+  assert(r.trbArr[2] === 1 && r.trbArr[4] === 0, JSON.stringify(r.trbArr));
+  sc.trbM[4] = 0; assert(r.trbMulArr[4] === 1, '저장본은 복사본이어야 함');
+});
 t('buildRound: A.sc.trb 가 없어도(옛 상태) 0 18칸으로 저장', () => {
   setA({ sc: { course: { id: 1, name: 'A', layouts: [{ name: '동', holes: Array(9).fill(4) }, { name: '서', holes: Array(9).fill(4) }] }, li: [0, 1],
     scores: Array(18).fill(4), putts: Array(18).fill(2), gir: Array(18).fill(true), fir: Array(18).fill(true), mulli: Array(18).fill(0), tp: Array(18).fill(0) } });
   const r = buildRound(false);
   assert(r.trbArr.length === 18 && r.trbArr.every(x => x === 0));
+  assert(r.trbMulArr.length === 18 && r.trbMulArr.every(x => x === 0));
 });
 t('openSC 가 저장된 trbArr 를 복원(다시 저장해도 안 사라짐)', () => {
   const body = extractFn(APP, 'openSC');
   assert(/A\.sc\.trb = \[\.\.\.\(r\.trbArr \|\| Array\(18\)\.fill\(0\)\)\]/.test(body), 'openSC 에 A.sc.trb 복원 줄이 없습니다');
+  assert(/A\.sc\.trbM = \[\.\.\.\(r\.trbMulArr \|\| Array\(18\)\.fill\(0\)\)\]/.test(body), 'openSC 에 A.sc.trbM 복원 줄이 없습니다');
 });
 t('새 라운드를 시작하는 모든 곳에서 trb 도 초기화', () => {
   const missResets = (APP.match(/A\.sc\.miss = Array\(18\)\.fill\(''\)/g) || []).length;
   const trbResets = (APP.match(/A\.sc\.trb = Array\(18\)\.fill\(0\)/g) || []).length;
-  assert(missResets > 0 && trbResets === missResets, `miss 초기화 ${missResets}곳 · trb 초기화 ${trbResets}곳`);
+  const trbMResets = (APP.match(/A\.sc\.trbM = Array\(18\)\.fill\(0\)/g) || []).length;
+  assert(missResets > 0 && trbResets === missResets && trbMResets === missResets, `miss 초기화 ${missResets}곳 · trb ${trbResets}곳 · trbM ${trbMResets}곳`);
   assert(/sc: \{[\s\S]*?trb: Array\(18\)\.fill\(0\)/.test(APP), '앱 시작 상태(A.sc)에 trb 가 없습니다');
+  assert(/sc: \{[\s\S]*?trbM: Array\(18\)\.fill\(0\)/.test(APP), '앱 시작 상태(A.sc)에 trbM 이 없습니다');
 });
 
 console.log('\n트러블 판정');
@@ -89,12 +111,34 @@ t('파3·해저드·OB·멀리건 홀은 trbArr 가 1이어도 트러블 아님(
   r.holePars[0] = 3; r.tpArr[1] = 1; r.tpArr[2] = 2; r.mulliArr[3] = 1;
   assert(trbCountOf(r) === 14, String(trbCountOf(r)));
 });
-t('입력 화면도 같은 기준: 멀리건·해저드·OB·파3 에선 트러블을 못 켜고, 멀리건을 켜면 트러블이 꺼짐', () => {
-  const body = extractFn(APP, 'setTee');
-  assert(/if \(getH\(\)\[i\] === 3 \|\| A\.sc\.mulli\[i\]\) return;/.test(body), 'setTee 트러블: 파3·멀리건 막기 없음');
-  assert(/ts === 'hazard' \|\| ts === 'ob'\) return;/.test(body), 'setTee 트러블: 해저드·OB 막기 없음');
-  assert(/if \(A\.sc\.mulli\[i\] && A\.sc\.trb\) A\.sc\.trb\[i\] = 0;/.test(body), '멀리건 켤 때 트러블 끄기 없음');
-  assert(/\(next === 'hazard' \|\| next === 'ob'\) && A\.sc\.trb\) A\.sc\.trb\[i\] = 0;/.test(body), '해저드·OB 고를 때 트러블 끄기 없음');
+t('멀리건 뒤 트러블: 멀리건 홀에서만 · 다시 친 샷 해저드·OB·파3 는 아님 · 첫 티샷 트러블과 안 섞임', () => {
+  const r = R(); r.trbMulArr = Array(18).fill(1);
+  [0, 1, 2, 3].forEach(i => { r.mulliArr[i] = 1; });
+  r.tpArr[1] = 2; r.holePars[2] = 3;
+  assert(trbMulCountOf(r) === 2, String(trbMulCountOf(r)));   // 0·3번
+  assert(trbCountOf(r) === 0, '첫 티샷 트러블은 0');
+});
+t('입력: 멀리건 없으면 트러블 버튼이 첫 티샷 트러블(trb)을 켜고 끔', () => {
+  setA({ sc: SC() }); setTee(0, 'rough'); setTee(0, 'trb');
+  const sc = getA().sc; assert(sc.trb[0] === 1 && sc.trbM[0] === 0);
+  setTee(0, 'trb'); assert(sc.trb[0] === 0);
+});
+t('입력: 멀리건을 받으면 같은 버튼이 멀리건 뒤 트러블(trbM)을 따로 켬 (v12.81.0)', () => {
+  setA({ sc: SC() }); setTee(0, 'mull'); setTee(0, 'fw'); setTee(0, 'trb');
+  const sc = getA().sc; assert(sc.trbM[0] === 1 && sc.trb[0] === 0, JSON.stringify([sc.trb[0], sc.trbM[0]]));
+  setTee(0, 'mullob'); assert(sc.trbM[0] === 1, '첫 샷 종류를 골라도 그대로');
+});
+t('입력: 멀리건을 켜면 첫 티샷 트러블, 끄면 멀리건 뒤 트러블이 지워짐(겹쳐 남지 않게)', () => {
+  setA({ sc: SC() }); setTee(0, 'trb'); setTee(0, 'mull');
+  const sc = getA().sc; assert(sc.trb[0] === 0, '멀리건 켤 때 trb 지움');
+  setTee(0, 'trb'); assert(sc.trbM[0] === 1); setTee(0, 'mull'); assert(sc.trbM[0] === 0 && sc.trb[0] === 0, '멀리건 끌 때 trbM 지움');
+});
+t('입력: 해저드·OB·파3 에선 트러블을 못 켜고, 해저드·OB 를 고르면 두 트러블 모두 꺼짐', () => {
+  setA({ sc: SC() }); setTee(0, 'hazard'); setTee(0, 'trb');
+  let sc = getA().sc; assert(sc.trb[0] === 0, '해저드');
+  setTee(1, 'trb'); setTee(1, 'ob'); assert(sc.trb[1] === 0, 'OB 고르면 trb 꺼짐');
+  setTee(2, 'mull'); setTee(2, 'trb'); setTee(2, 'hazard'); assert(sc.trbM[2] === 0, '해저드 고르면 trbM 꺼짐');
+  const sc3 = SC(); sc3.course.layouts[0].holes[3] = 3; setA({ sc: sc3 }); setTee(3, 'trb'); assert(getA().sc.trb[3] === 0, '파3');
 });
 t('옛 기록(trbArr 없음)은 troubleStats 에서 통째로 빠짐', () => {
   const old = R(); delete old.trbArr;
@@ -146,5 +190,21 @@ t('패턴: 파5 트러블은 파5 칸으로, 파3 는 분모에서도 빠짐', (
   assert(s.byPar[5].n === 1 && s.byPar[5].t === 1 && s.byPar[4].n === 16 && s.par45 === 17, JSON.stringify([s.byPar, s.par45]));
 });
 
+t('멀리건 뒤 트러블 집계: 멀리건 홀 수 · 트러블 수 · 트러블/아님 비교(다시 친 샷 해저드·OB 제외)', () => {
+  const r = R(); r.trbMulArr = Array(18).fill(0);
+  r.mulliArr[0] = 1; r.trbMulArr[0] = 1; r.scores[0] = 6; r.girArr[0] = 0;   // 트러블 · 더블
+  r.mulliArr[1] = 3; r.scores[1] = 5;                                         // 트러블 아님 · 보기
+  r.mulliArr[2] = 2; r.tpArr[2] = 1; r.scores[2] = 6; r.girArr[2] = 0;        // 다시 친 샷 해저드 → 비교에서 빠짐
+  r.trbArr[0] = 1;                                                            // 멀리건 홀의 첫 티샷 트러블 표시는 무시
+  const s = troubleStats([r]);
+  assert(s.mul.rounds === 1 && s.mul.n === 3 && s.mul.t === 1, JSON.stringify(s.mul));
+  assert(s.mul.T.n === 1 && s.mul.T.vs === 2 && s.mul.N.n === 1 && s.mul.N.vs === 1, JSON.stringify([s.mul.T, s.mul.N]));
+  assert(s.trb === 0, '첫 티샷 트러블에 섞이지 않음');
+});
+t('멀리건 뒤 트러블: trbMulArr 없는 라운드(v12.80)는 멀리건 집계에서 빠짐', () => {
+  const r = R(); r.mulliArr[0] = 1;
+  const s = troubleStats([r]);
+  assert(s.rounds === 1 && s.mul.rounds === 0 && s.mul.n === 0, JSON.stringify(s.mul));
+});
 console.log(`\n결과: ${pass}개 통과 · ${fail}개 실패`);
 process.exit(fail ? 1 : 0);
