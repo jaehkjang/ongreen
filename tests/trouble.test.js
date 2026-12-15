@@ -4,7 +4,7 @@
 //  · 저장 안전: buildRound 가 trbArr 를 저장하고, 다시 열 때(openSC) 복원하며,
 //    새 라운드를 시작하는 모든 곳에서 trb 를 함께 초기화하는지(옛 라운드 값이 새 라운드로 새지 않게)
 //  · 옛 기록(trbArr 없음)은 "트러블 없음"이 아니라 "기록 안 함"으로 빠지는지
-//  · troubleStats 의 빈도·비교·회복력·패턴 집계
+//  · troubleStats 의 빈도·비교·회복력·패턴(파4/파5 · 전반/후반) 집계
 //
 // 실행:  node tests/trouble.test.js      (설치할 것 없음 · 프레임워크 없음)
 // ============================================================
@@ -84,10 +84,17 @@ t('새 라운드를 시작하는 모든 곳에서 trb 도 초기화', () => {
 });
 
 console.log('\n트러블 판정');
-t('파3·해저드·OB 홀은 trbArr 가 1이어도 트러블 아님', () => {
+t('파3·해저드·OB·멀리건 홀은 trbArr 가 1이어도 트러블 아님(첫 티샷 기준)', () => {
   const r = R(); r.trbArr = Array(18).fill(1);
-  r.holePars[0] = 3; r.tpArr[1] = 1; r.tpArr[2] = 2;
-  assert(trbCountOf(r) === 15, String(trbCountOf(r)));
+  r.holePars[0] = 3; r.tpArr[1] = 1; r.tpArr[2] = 2; r.mulliArr[3] = 1;
+  assert(trbCountOf(r) === 14, String(trbCountOf(r)));
+});
+t('입력 화면도 같은 기준: 멀리건·해저드·OB·파3 에선 트러블을 못 켜고, 멀리건을 켜면 트러블이 꺼짐', () => {
+  const body = extractFn(APP, 'setTee');
+  assert(/if \(getH\(\)\[i\] === 3 \|\| A\.sc\.mulli\[i\]\) return;/.test(body), 'setTee 트러블: 파3·멀리건 막기 없음');
+  assert(/ts === 'hazard' \|\| ts === 'ob'\) return;/.test(body), 'setTee 트러블: 해저드·OB 막기 없음');
+  assert(/if \(A\.sc\.mulli\[i\] && A\.sc\.trb\) A\.sc\.trb\[i\] = 0;/.test(body), '멀리건 켤 때 트러블 끄기 없음');
+  assert(/\(next === 'hazard' \|\| next === 'ob'\) && A\.sc\.trb\) A\.sc\.trb\[i\] = 0;/.test(body), '해저드·OB 고를 때 트러블 끄기 없음');
 });
 t('옛 기록(trbArr 없음)은 troubleStats 에서 통째로 빠짐', () => {
   const old = R(); delete old.trbArr;
@@ -109,35 +116,34 @@ r1.trbArr[1] = 1; r1.firArr[1] = 0; r1.missArr[1] = 'rough'; r1.scores[1] = 4; r
 r1.trbArr[10] = 1; r1.firArr[10] = 0; r1.missArr[10] = 'bunker'; r1.scores[10] = 8; r1.girArr[10] = 0; r1.xobArr[10] = 1;
 // 5번: 티샷 해저드(일반 홀 비교군에서 빠져야 함)
 r1.tpArr[5] = 1; r1.firArr[5] = 0; r1.scores[5] = 5; r1.girArr[5] = 0;
+// 6번: 멀리건 + 트러블 표시(옛 입력) → 트러블 아님, 일반 홀에서도 빠짐
+r1.mulliArr[6] = 1; r1.trbArr[6] = 1;
 const s1 = troubleStats([r1]);
 t('빈도: 트러블 3홀 / 파4·5 18홀, 유형 페어웨이1·러프1·벙커1', () => {
   assert(s1.trb === 3 && s1.par45 === 18, JSON.stringify([s1.trb, s1.par45]));
   assert(s1.type.fw === 1 && s1.type.rough === 1 && s1.type.bunker === 1 && s1.type.unsel === 0, JSON.stringify(s1.type));
 });
 t('실질 FIR = 페어웨이에서 트러블 뺀 것', () => {
-  // 페어웨이: 18 − 러프·벙커·해저드 3 = 15, 그중 트러블 1 → 14
-  assert(s1.fwHit === 15 && s1.fwReal === 14, JSON.stringify([s1.fwHit, s1.fwReal]));
+  // 페어웨이(첫 샷 기준): 18 − 러프·벙커·해저드 3 − 멀리건 1 = 14, 그중 트러블 1 → 13
+  assert(s1.fwHit === 14 && s1.fwReal === 13, JSON.stringify([s1.fwHit, s1.fwReal]));
 });
-t('비교군: 트러블 3홀 vs 일반 14홀(해저드 홀 제외)', () => {
-  assert(s1.T.n === 3 && s1.N.n === 14, JSON.stringify([s1.T.n, s1.N.n]));
+t('비교군: 트러블 3홀 vs 일반 13홀(해저드·멀리건 홀 제외)', () => {
+  assert(s1.T.n === 3 && s1.N.n === 13, JSON.stringify([s1.T.n, s1.N.n]));
   assert(s1.T.vs === 2 + 0 + 4 && s1.N.vs === 0, JSON.stringify([s1.T.vs, s1.N.vs]));
-  assert(s1.T.gir === 0 && s1.N.gir === 14);
+  assert(s1.T.gir === 0 && s1.N.gir === 13);
 });
 t('회복력: 파세이브1 · 보기이하1 · 블로업1 · 2차사고1 · 업앤다운 1/3', () => {
   const v = s1.sv;
   assert(v.par === 1 && v.bogey === 1 && v.blow === 1 && v.xpen === 1 && v.miss === 3 && v.upd === 1, JSON.stringify(v));
 });
-t('패턴: 전반 2/9 · 후반 1/9 · 파4 3/18 · 날씨 · 홀 키', () => {
-  assert(s1.half[0].t === 2 && s1.half[0].n === 9 && s1.half[1].t === 1, JSON.stringify(s1.half));
-  assert(s1.byPar[4].t === 3 && s1.byPar[4].n === 18 && s1.byPar[5].n === 0);
-  assert(s1.wx['☀️ 맑음'].t === 3);
-  assert(s1.holes['A골프장|동|1'].t === 1 && s1.holes['A골프장|서|2'].t === 1, Object.keys(s1.holes).slice(0, 3).join(','));
+t('패턴: 전반 2/9 · 후반 1/9 · 파4 3/18 · 파5 0/0', () => {
+  assert(s1.half[0].t === 2 && s1.half[0].n === 9 && s1.half[1].t === 1 && s1.half[1].n === 9, JSON.stringify(s1.half));
+  assert(s1.byPar[4].t === 3 && s1.byPar[4].n === 18 && s1.byPar[5].n === 0, JSON.stringify(s1.byPar));
 });
-t('다음 홀 연쇄: 0번 트러블 → 1번도 트러블', () => {
-  // 트러블 다음: 0→1(트러블), 1→2, 10→11 = 3홀 중 트러블 1
-  assert(s1.next.n === 3 && s1.next.trb === 1, JSON.stringify(s1.next));
-  // 평소: 17번 제외 나머지 14홀 다음, 그중 4→5 는 해저드(페널티 1), 9→10 은 트러블
-  assert(s1.base.n === 14 && s1.base.pen === 1 && s1.base.trb === 1, JSON.stringify(s1.base));
+t('패턴: 파5 트러블은 파5 칸으로, 파3 는 분모에서도 빠짐', () => {
+  const r = R(); r.holePars[2] = 5; r.scores[2] = 5; r.trbArr[2] = 1; r.holePars[3] = 3; r.scores[3] = 3;
+  const s = troubleStats([r]);
+  assert(s.byPar[5].n === 1 && s.byPar[5].t === 1 && s.byPar[4].n === 16 && s.par45 === 17, JSON.stringify([s.byPar, s.par45]));
 });
 
 console.log(`\n결과: ${pass}개 통과 · ${fail}개 실패`);
