@@ -32,7 +32,7 @@ function extractConst(name) {
 const ctx = { console, Math, Array, Object };
 vm.createContext(ctx);
 // roundPars 는 박제된 holePars 만 쓰는 단순판으로 대체(마스터 코스 조회 불필요)
-vm.runInContext(`function roundPars(r) { return r.holePars; }\n` + extractConst('BLOWUP_CATS') + '\n' + extractFn('onRegOf') + '\n' + extractFn('blowupPartsOf') + '\nthis.blowupPartsOf = blowupPartsOf;', ctx);
+vm.runInContext(`function roundPars(r) { return r.holePars; }\n` + extractConst('BLOWUP_CATS') + '\n' + extractFn('onRegOf') + '\n' + extractFn('trbOf') + '\n' + extractFn('blowupPartsOf') + '\nthis.blowupPartsOf = blowupPartsOf;', ctx);
 const { blowupPartsOf } = ctx;
 
 let pass = 0, fail = 0;
@@ -47,7 +47,7 @@ const H = (par, h) => ({
   holePars: [par, ...Array(17).fill(4)],
   scores: [h.s, ...Array(17).fill(0)], puttsArr: [h.putt], girArr: [h.gir ? 1 : 0],
   tpArr: [h.tp || 0], xobArr: [h.xo || 0], xhzArr: [h.xh || 0], firArr: [h.fir ? 1 : 0],
-  mulliArr: [h.mull || 0], missArr: [h.miss || ''],
+  mulliArr: [h.mull || 0], missArr: [h.miss || ''], trbArr: [h.trb || 0],
 });
 const sumOf = b => Object.values(b.v).reduce((a, x) => a + x, 0);
 
@@ -99,5 +99,11 @@ t('모든 조합에서 원인별 합 = 오버파', () => {
   assert(n > 100);
 });
 
+t('🌲 트러블에서 시작된 블로업은 trb 표시만 붙고 분해 합은 그대로 (v12.80.0)', () => {
+  const b = blowupPartsOf(H(4, { s: 8, putt: 2, miss: 'rough', trb: 1 }), 0);
+  assert(b.trb === true && sumOf(b) === 4, JSON.stringify([b.trb, b.v]));
+  assert(blowupPartsOf(H(4, { s: 8, putt: 2, tp: 2, trb: 1 }), 0).trb === false, 'OB 홀은 트러블 아님');
+  assert(blowupPartsOf(H(3, { s: 6, putt: 2, trb: 1 }), 0).trb === false, '파3 은 트러블 아님');
+});
 console.log(`\n결과: ${pass}개 통과 · ${fail}개 실패`);
 process.exit(fail ? 1 : 0);

@@ -28,3 +28,5 @@ jobs:
         run: node tests/blowup.test.js
       - name: 구간별 손실타수 (loss-split)
         run: node tests/loss-split.test.js
+      - name: 티샷 트러블 (trouble)
+        run: node tests/trouble.test.js

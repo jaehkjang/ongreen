@@ -38,7 +38,7 @@ vm.runInContext([
   'function roundPars(r) { return r.holePars; }',
   grab(APP, 'const AP_OPTS =', '];'), grab(APP, 'const AP_NEAR =', '];'),
   grab(SRC, 'const MULL_HZ =', ';'), grab(SRC, 'const DRIVE_CATS =', '];'), grab(SRC, 'const DRIVE_K =', ';'),
-  extractFn('onRegOf'), extractFn('teeCatOf'), extractFn('analyze'),
+  extractFn('onRegOf'), extractFn('trbOf'), extractFn('teeCatOf'), extractFn('analyze'),
   'this.analyze = analyze;',
 ].join('\n'), ctx);
 const { analyze } = ctx;
@@ -56,7 +56,7 @@ const sum4 = a => a.driveLossRound + a.ironLossRound + a.shortLossRound + a.putt
 function R(h) {
   const r = { holePars: Array(18).fill(4), scores: Array(18).fill(4), puttsArr: Array(18).fill(2), girArr: Array(18).fill(1),
     firArr: Array(18).fill(1), tpArr: Array(18).fill(0), mulliArr: Array(18).fill(0), missArr: Array(18).fill(''),
-    xhzArr: Array(18).fill(0), xobArr: Array(18).fill(0), apArr: [] };
+    xhzArr: Array(18).fill(0), xobArr: Array(18).fill(0), apArr: [], trbArr: Array(18).fill(0) };
   Object.entries(h).forEach(([k, v]) => { r[k][0] = v; });
   return r;
 }
@@ -157,6 +157,32 @@ t('티샷 안정성: 옛 기록(missArr 없음)의 미스는 지금처럼 안전
 t('그린 미스 후 칩 온 2퍼트(페어웨이) → 아이언 0 · 숏게임 +1 (기존 규칙 유지)', () => {
   const a = analyze([R({ scores: 5, girArr: 0 })]);
   assert(near(a.ironLossRound, 0) && near(a.shortLossRound, 1), JSON.stringify([a.ironLossRound, a.shortLossRound]));
+});
+t('🌲 트러블(러프+트러블) 홀은 러프가 아니라 트러블 칸으로 (v12.80.0)', () => {
+  const a = analyze([R({ scores: 5, girArr: 0, firArr: 0, missArr: 'rough', trbArr: 1 })]);
+  const c = k => a.driveCats.find(x => x.k === k);
+  assert(c('trb').n === 1 && c('rough').n === 0 && a.driveKnown === 18, JSON.stringify([c('trb').n, c('rough').n, a.driveKnown]));
+  assert(a.roughCount === 1, '티샷 안정성의 러프 개수는 그대로');
+});
+t('🌲 페어웨이+트러블 홀은 페어웨이 기준(fw)에서 빠지고 FIR 은 그대로', () => {
+  const a = analyze([R({ scores: 5, girArr: 0, trbArr: 1 })]);
+  assert(a.driveCats.find(x => x.k === 'trb').n === 1 && a.fwN === 17 && a.fwHit === 18, JSON.stringify([a.fwN, a.fwHit]));
+});
+t('🌲 해저드·OB·멀리건·파3 이 우선(트러블 표시는 무시)', () => {
+  for (const h of [{ tpArr: 1 }, { tpArr: 2 }, { mulliArr: 1 }]) {
+    const a = analyze([R(Object.assign({ scores: 6, girArr: 0, firArr: 0, trbArr: 1 }, h))]);
+    assert(a.driveCats.find(x => x.k === 'trb').n === 0, JSON.stringify(h));
+  }
+  const r = R({ scores: 4, girArr: 0, trbArr: 1 }); r.holePars[0] = 3;
+  assert(analyze([r]).driveCats.find(x => x.k === 'trb').n === 0, '파3');
+});
+t('🌲 트러블이 섞여도 네 구간 합 = 라운드 오버파', () => {
+  for (let s = 3; s <= 10; s++) for (let putt = 0; putt <= 3 && putt < s; putt++) for (const miss of ['', 'rough', 'bunker']) {
+    const r = R({ scores: s, puttsArr: putt, girArr: s - putt <= 2 ? 1 : 0, firArr: miss ? 0 : 1, missArr: miss, trbArr: 1 });
+    r.trbArr[1] = 1; r.scores[1] = 6; r.girArr[1] = 0;
+    const a = analyze([r]);
+    if (!near(sum4(a), s - 4 + 2)) throw new Error(`s${s} putt${putt} ${miss}: 합 ${sum4(a)}`);
+  }
 });
 t('여러 조합에서 네 구간 합 = 라운드 오버파', () => {
   let n = 0;
