@@ -540,13 +540,19 @@ function estHandicap(rsChrono) {
 // ── 손실 타수: OB 1회=2타·해저드 1회=1타로 환산(멀리건은 벌타 없어 제외). tpArr 에서 바로 계산하므로
 // 이 기능 이전에 저장된 옛 라운드도(그때부터 해저드/OB 구분이 없었다면 전부 해저드로 잡히지만) 문제없이 동작한다.
 function obCountOf(r) { return (r.tpArr || []).reduce((a, t) => a + (t === 2 ? 1 : 0), 0); }
-function trbMulCountOf(r) { const hp = roundPars(r), sc = r.scores || []; let c = 0; for (let i = 0; i < 18; i++) if (sc[i] > 0 && trbMulOf(r, i, hp[i] || 4)) c++; return c; }
-function trbCountOf(r) { const hp = roundPars(r), sc = r.scores || []; let c = 0; for (let i = 0; i < 18; i++) if (sc[i] > 0 && trbOf(r, i, hp[i] || 4)) c++; return c; }
+function trbHoleCount(r, f) { const hp = roundPars(r), sc = r.scores || []; let c = 0; for (let i = 0; i < 18; i++) if (sc[i] > 0 && f(r, i, hp[i] || 4)) c++; return c; }   // 입력한 홀 중 f 가 참인 홀 수
+function trbCountOf(r) { return trbHoleCount(r, trbOf); }        // 첫 티샷 트러블 홀 수(.map(trbCountOf) 로도 쓰므로 인자는 r 하나만)
+function trbMulCountOf(r) { return trbHoleCount(r, trbMulOf); }  // 멀리건 뒤 트러블 홀 수
 function hzCountOf(r) { return (r.tpArr || []).reduce((a, t) => a + (t === 1 ? 1 : 0), 0); }
 function lossStrokesOf(r) { return obCountOf(r) * 2 + hzCountOf(r); }
-// 저장된 r.gir·r.fir(%) 와 같은 기준의 홀 수 — FIR 은 멀리건 홀 제외(첫 샷 기준, app.js 저장식과 동일)
-function girCountOf(r) { return (r.girArr || []).filter(Boolean).length; }
-function firCountOf(r) { const mu = r.mulliArr || []; return (r.firArr || []).filter((f, i) => f && !mu[i]).length; }
+// ── 라운드 하나의 FIR·GIR — 통계 화면(analyze)과 같은 기준으로 홀 기록에서 바로 센다(v12.82.1) ──
+//   FIR = 입력한 파4·5 홀 중 첫 티샷 페어웨이(멀리건·티샷 벌타 홀 제외) · GIR = 입력한 홀 중 온그린
+//   저장된 r.fir·r.gir 는 예전엔 분모가 18홀(파3·안 친 홀 포함)이라 통계 화면 FIR 과 달랐다 → 화면엔 이 함수 값만 쓴다
+function holeCountOf(r, f) { const hp = roundPars(r), sc = r.scores || []; let c = 0; for (let i = 0; i < 18; i++) if (sc[i] > 0 && f(i, hp[i] || 4)) c++; return c; }
+function girCountOf(r) { const gi = r.girArr || []; return holeCountOf(r, i => !!gi[i]); }
+function firCountOf(r) { const fi = r.firArr || [], mu = r.mulliArr || [], tp = r.tpArr || []; return holeCountOf(r, (i, par) => par > 3 && !!fi[i] && !mu[i] && !tp[i]); }
+function girPctOf(r) { if (!Array.isArray(r.girArr)) return r.gir || 0; const n = holeCountOf(r, () => true); return n ? Math.round(girCountOf(r) / n * 100) : 0; }
+function firPctOf(r) { if (!Array.isArray(r.firArr)) return r.fir || 0; const n = holeCountOf(r, (i, par) => par > 3); return n ? Math.round(firCountOf(r) / n * 100) : 0; }
 // ── 블로업(트리플보기 이상) 홀 수 — blowupCauseHTML과 같은 기준 ──
 function blowupCountOf(r) {
   const hp = roundPars(r), sc = r.scores || []; let c = 0;
@@ -575,6 +581,7 @@ function trendWrapHTML() {
   const vals = M.k === 'consist' ? rollingSD(rs.map(r => +(r.score || 0)), 5)
     : M.k === 'lossStrokes' ? rs.map(lossStrokesOf)
     : M.k === 'trouble' ? rs.filter(r => Array.isArray(r.trbArr)).map(trbCountOf)   // 옛 기록(트러블 입력 전)은 0 이 아니라 빼고 그린다
+    : M.k === 'gir' ? rs.map(girPctOf) : M.k === 'fir' ? rs.map(firPctOf)   // 통계 화면과 같은 기준(저장값 r.gir·r.fir 아님)
     : rs.map(r => +(r[M.k] || 0));
   if (vals.length < 2) return toggle + `<div class="cb" style="text-align:center;color:var(--t3);font-size:12px;padding:20px">${M.k === 'consist' ? '라운드가 4개 이상이면 기복 추세가 표시됩니다' : M.k === 'trouble' ? '트러블을 기록한 라운드(v12.80 이후)가 2개 이상이면 추세가 표시됩니다' : '라운드가 2개 이상이면 추세가 표시됩니다'}</div>`;
   const fmt = v => (M.k === 'gir' || M.k === 'fir') ? Math.round(v) + '%' : (M.k === 'consist' ? '±' + v.toFixed(1) : v.toFixed(1));
@@ -804,8 +811,8 @@ function bestRecords() {
   return {
     score: Math.min(...rs.map(r => r.score)),
     putts: Math.min(...rs.map(r => r.putts != null ? r.putts : Infinity)),
-    gir: Math.max(...rs.map(r => r.gir || 0)),
-    fir: Math.max(...rs.map(r => r.fir || 0)),
+    gir: Math.max(...rs.map(girPctOf)),
+    fir: Math.max(...rs.map(firPctOf)),
     birdies: Math.max(...rs.map(birds)),
     penalty: penMax > penMin ? penMin : null,   // 차이가 있을 때만 "최소 패널티" 기록으로 인정
     birdsOf: birds, penOf: pen,
@@ -816,8 +823,8 @@ function roundTrophies(r) {
   const t = [];
   if (r.score === R.score) t.push({ i: '🏆', l: '베스트 스코어' });
   if (r.putts != null && r.putts === R.putts) t.push({ i: '🍩', l: '최소 퍼팅' });
-  if ((r.gir || 0) === R.gir && R.gir > 0) t.push({ i: '🎯', l: '최고 GIR' });
-  if ((r.fir || 0) === R.fir && R.fir > 0) t.push({ i: '🚗', l: '최고 FIR' });
+  if (girPctOf(r) === R.gir && R.gir > 0) t.push({ i: '🎯', l: '최고 GIR' });
+  if (firPctOf(r) === R.fir && R.fir > 0) t.push({ i: '🚗', l: '최고 FIR' });
   if (R.birdies > 0 && R.birdsOf(r) === R.birdies) t.push({ i: '🕊️', l: '최다 버디' });
   if (R.penalty != null && R.penOf(r) === R.penalty) t.push({ i: '🛟', l: '최소 패널티' });
   return t;
@@ -832,8 +839,8 @@ function recordsHTML(rsChrono) {
   const rs = rsChrono, n = rs.length; if (!n) return '';
   const best = rs.reduce((b, r) => r.score < b.score ? r : b);
   const minP = rs.reduce((b, r) => (r.putts != null ? r.putts : 99) < (b.putts != null ? b.putts : 99) ? r : b);
-  const maxG = rs.reduce((b, r) => (r.gir || 0) > (b.gir || 0) ? r : b);
-  const maxF = rs.reduce((b, r) => (r.fir || 0) > (b.fir || 0) ? r : b);
+  const maxG = rs.reduce((b, r) => girPctOf(r) > girPctOf(b) ? r : b);
+  const maxF = rs.reduce((b, r) => firPctOf(r) > firPctOf(b) ? r : b);
   const birds = r => { const hp = roundPars(r); return (r.scores || []).filter((s, i) => s > 0 && s - (hp[i] || 4) === -1).length; };
   const maxB = rs.reduce((b, r) => birds(r) > birds(b) ? r : b);
   const ms = t => { const r = rs.find(x => x.score < t); return r ? `✅ ${r.date || ''}` : '🔒 미달성'; };
@@ -841,8 +848,8 @@ function recordsHTML(rsChrono) {
   return `<div class="cb" style="padding:6px 16px">
     ${row('🏆', '베스트 스코어', best.score, `${esc(best.courseName)} · ${esc(best.date)}`)}
     ${row('🍩', '최소 퍼팅 라운드', minP.putts != null ? minP.putts : '-', minP.date || '')}
-    ${row('🎯', '최고 GIR', (maxG.gir || 0) + '%', maxG.date || '')}
-    ${row('🚗', '최고 FIR', (maxF.fir || 0) + '%', maxF.date || '')}
+    ${row('🎯', '최고 GIR', girPctOf(maxG) + '%', maxG.date || '')}
+    ${row('🚗', '최고 FIR', firPctOf(maxF) + '%', maxF.date || '')}
     ${row('🕊️', '최다 버디(1R)', birds(maxB) + '개', maxB.date || '')}
   </div>
   <div class="lbl" style="margin-top:14px">🚩 마일스톤 (첫 돌파)</div>
@@ -887,7 +894,7 @@ function coreMetricsHTML(rounds, includeSd) {
   const avgHz = rounds.reduce((a, r) => a + hzCountOf(r), 0) / n;
   const avgF = f => rounds.reduce((a, r) => a + f(r), 0) / n;
   const vol = includeSd ? volatilityOf(rounds) : null;
-  return `<div class="lbl">핵심 지표</div><div class="sgd">${statCard(avg('score').toFixed(1), '', n > 1 ? '평균 스코어' : '스코어')}${statCard((avg('vs') >= 0 ? '+' : '') + avg('vs').toFixed(1), '', n > 1 ? '평균 오버파' : '오버파')}${statCard(avg('putts').toFixed(1), '', n > 1 ? '평균 퍼팅' : '퍼팅')}${cntCard(avgF(girCountOf), Math.round(avg('gir')), 'GIR', n > 1, '홀')}${cntCard(avgF(firCountOf), Math.round(avg('fir')), 'FIR', n > 1, '홀')}${includeSd ? statCard('±' + sd.toFixed(1), '', '기복(편차)') : ''}${statCard(nf(avgMulli), '', n > 1 ? '평균 멀리건' : '멀리건')}${statCard(nf(avgOb), '', n > 1 ? '평균 OB' : 'OB')}${statCard(nf(avgHz), '', n > 1 ? '평균 해저드' : '해저드')}</div>${vol ? volatilityHTML(vol) : ''}`;
+  return `<div class="lbl">핵심 지표</div><div class="sgd">${statCard(avg('score').toFixed(1), '', n > 1 ? '평균 스코어' : '스코어')}${statCard((avg('vs') >= 0 ? '+' : '') + avg('vs').toFixed(1), '', n > 1 ? '평균 오버파' : '오버파')}${statCard(avg('putts').toFixed(1), '', n > 1 ? '평균 퍼팅' : '퍼팅')}${cntCard(avgF(girCountOf), Math.round(avgF(girPctOf)), 'GIR', n > 1, '홀')}${cntCard(avgF(firCountOf), Math.round(avgF(firPctOf)), 'FIR', n > 1, '홀')}${includeSd ? statCard('±' + sd.toFixed(1), '', '기복(편차)') : ''}${statCard(nf(avgMulli), '', n > 1 ? '평균 멀리건' : '멀리건')}${statCard(nf(avgOb), '', n > 1 ? '평균 OB' : 'OB')}${statCard(nf(avgHz), '', n > 1 ? '평균 해저드' : '해저드')}</div>${vol ? volatilityHTML(vol) : ''}`;
 }
 // ── 기복 지수 = (최악 라운드 스코어 − 최고 라운드 스코어) ÷ 평균 타수 × 100 ──
 // 9홀만 친(또는 덜 채운) 라운드가 섞이면 차이가 터무니없이 커지므로 18홀을 다 채운 라운드만 쓴다(2개 이상일 때만).
@@ -993,7 +1000,7 @@ function playerAvgs(excludeId) {
   const mf = f => rs.reduce((a, r) => a + f(r), 0) / n;
   const f9s = rs.map(frontNineOf).filter(x => x != null), b9s = rs.map(backNineOf).filter(x => x != null);
   return {
-    n, score: m('score'), putts: m('putts'), gir: m('gir'), fir: m('fir'), vs: m('vs'), mulligan: m('mulligan'),
+    n, score: m('score'), putts: m('putts'), gir: mf(girPctOf), fir: mf(firPctOf), vs: m('vs'), mulligan: m('mulligan'),
     loss: mf(lossStrokesOf), blowup: mf(blowupCountOf), girN: mf(girCountOf), firN: mf(firCountOf),
     f9: f9s.length ? f9s.reduce((a, b) => a + b, 0) / f9s.length : null,
     b9: b9s.length ? b9s.reduce((a, b) => a + b, 0) / b9s.length : null,
@@ -1069,10 +1076,10 @@ function renderStat(m) {
     h += `<div class="lbl">라운드별</div>`;
     rounds.forEach(r => {
       const AV = playerAvgs(r.id);
-      const cP = sig(r.putts, AV.putts, true, 2, AV.n), cG = sig(r.gir, AV.gir, false, 10, AV.n), cF = sig(r.fir, AV.fir, false, 10, AV.n);
+      const cP = sig(r.putts, AV.putts, true, 2, AV.n), cG = sig(girPctOf(r), AV.gir, false, 10, AV.n), cF = sig(firPctOf(r), AV.fir, false, 10, AV.n);
       h += `<div class="rc" onclick="openDet(${r.id})">
         <div class="rc-top"><div style="flex:1;min-width:0"><div class="rc-name">${esc(r.courseName || '?')} <span style="font-size:12px;color:var(--t3)">${esc(r.courseLbl)}</span> ${trophyBadges(r)}</div><div class="rc-sub">${esc(r.date)} · ${esc(r.weather)}</div></div><div class="pill ${pC(r.vs)}">${r.score} (${vsL(r.vs)})</div></div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">${sigChip('🚗', 'FIR', r.fir + '%', cF)}${sigChip('🎯', 'GIR', r.gir + '%', cG)}${sigChip('🍩', '퍼팅', r.putts, cP)}${courseAvgChip(r)}${r.mulligan ? `<span style="display:inline-flex;align-items:center;gap:3px;background:#2d0f0f;border:.5px solid #6a2020;border-radius:8px;padding:4px 9px;font-size:12px;color:var(--r)">🔄 멀리건 ${r.mulligan}</span>` : ''}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">${sigChip('🚗', 'FIR', firPctOf(r) + '%', cF)}${sigChip('🎯', 'GIR', girPctOf(r) + '%', cG)}${sigChip('🍩', '퍼팅', r.putts, cP)}${courseAvgChip(r)}${r.mulligan ? `<span style="display:inline-flex;align-items:center;gap:3px;background:#2d0f0f;border:.5px solid #6a2020;border-radius:8px;padding:4px 9px;font-size:12px;color:var(--r)">🔄 멀리건 ${r.mulligan}</span>` : ''}</div>
       </div>`;
     });
   }
