@@ -219,5 +219,50 @@ t('멀리건 뒤 트러블: trbMulArr 없는 라운드(v12.80)는 멀리건 집�
   const s = troubleStats([r]);
   assert(s.rounds === 1 && s.mul.rounds === 0 && s.mul.n === 0, JSON.stringify(s.mul));
 });
+
+// ── 엑셀(CSV) 내보내기(v12.83.0): 필요한 값만 — 안 친 홀 빈칸 · 표 합계와 겹치는 요약 없음 · 한 번도 없던 항목 줄 없음 ──
+const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+console.log('\n[내보내기] 엑셀(CSV)에 필요한 값만 나가는가');
+function exportCSV(rounds) {
+  const ex = { console, Math, Array, Object, Date, JSON, String, out: null };
+  vm.createContext(ex);
+  vm.runInContext([
+    'function roundPars(r) { return r.holePars; }', 'const MULL_HZ = 2, MULL_OB = 3;', 'function toast() {}',
+    'function vsL(v) { return v > 0 ? "+" + v : v === 0 ? "E" : String(v); }',
+    extractFn(STAT, 'onRegOf'), extractFn(STAT, 'trbOf'), extractFn(STAT, 'trbMulOf'), extractFn(STAT, 'trbHoleCount'), extractFn(STAT, 'trbCountOf'), extractFn(STAT, 'trbMulCountOf'),
+    extractFn(STAT, 'holeCountOf'), extractFn(STAT, 'girCountOf'), extractFn(STAT, 'firCountOf'), extractFn(STAT, 'girPctOf'), extractFn(STAT, 'firPctOf'),
+    extractFn(APP, 'todayYMD'), extractFn(APP, 'puttTotal'), extractFn(APP, 'csvCell'), extractFn(APP, 'exportScorecards'),
+    'function downloadCSV(text) { out = text; }',
+  ].join('\n'), ex);
+  ex.A = { u: '테스터', rounds };
+  ex.exportScorecards();
+  return ex.out.replace(/^﻿/, '').split('\r\n').map(l => l.split(','));
+}
+t('안 친 홀은 빈칸(퍼팅 기본값 2 가 새지 않음) · 퍼팅 합계는 친 홀만', () => {
+  const P = [4, 3, 5, 4, 4, 3, 4, 5, 4, 4, 3, 5, 4, 4, 3, 4, 5, 4];
+  const r = { id: 1, date: '2026.12.01', courseName: 'A', score: 36, vs: 0, par: 72, holePars: P,
+    scores: [...P.slice(0, 9), ...Array(9).fill(0)], puttsArr: Array(18).fill(2), girArr: Array(18).fill(false), firArr: Array(18).fill(false),
+    mulliArr: Array(18).fill(0), tpArr: Array(18).fill(0), trbArr: Array(18).fill(0), trbMulArr: Array(18).fill(0), putts: 18 };
+  const rows = exportCSV([r]);
+  const row = nm => rows.find(x => x[0] === nm);
+  assert(eq(row('퍼팅').slice(10, 19), Array(9).fill('')) && row('퍼팅')[19] === '18', `퍼팅 ${row('퍼팅')}`);
+  assert(eq(row('스코어').slice(10, 19), Array(9).fill('')), `스코어 ${row('스코어')}`);
+  assert(eq(row('파').slice(1, 19), P.map(String)), '파는 18홀 모두(코스 구성)');
+  ['총타수', '총퍼팅'].forEach(nm => assert(!rows.some(x => x.includes(nm)), `${nm} 요약은 표 합계와 겹쳐서 뺌`));
+  ['멀리건', '티샷 해저드·OB', '티샷 트러블', '멀리건 뒤 트러블'].forEach(nm => assert(!row(nm), `한 번도 없던 ${nm} 줄은 뺌`));
+  const sum = rows.find(x => x[0] === '오버파');
+  assert(sum && sum[1] === 'E' && sum[2] === 'FIR(%)' && sum[4] === 'GIR(%)', `요약 ${sum}`);
+});
+t('있었던 항목(멀리건·OB·트러블)은 줄과 합계가 나온다', () => {
+  const r = { id: 2, date: '2026.12.02', courseName: 'A', score: 80, vs: 8, par: 72, holePars: Array(18).fill(4),
+    scores: Array(18).fill(5), puttsArr: Array(18).fill(2), girArr: Array(18).fill(false), firArr: Array(18).fill(false),
+    mulliArr: [1, ...Array(17).fill(0)], tpArr: [0, 2, ...Array(16).fill(0)], trbArr: [0, 0, 1, ...Array(15).fill(0)], trbMulArr: [1, ...Array(17).fill(0)] };
+  const rows = exportCSV([r]);
+  const row = nm => rows.find(x => x[0] === nm);
+  assert(row('멀리건') && row('멀리건')[19] === '1', `멀리건 ${row('멀리건')}`);
+  assert(row('티샷 해저드·OB') && row('티샷 해저드·OB')[2] === 'OB' && row('티샷 해저드·OB')[19] === '1', `${row('티샷 해저드·OB')}`);
+  assert(row('티샷 트러블') && row('티샷 트러블')[19] === '1', `${row('티샷 트러블')}`);
+  assert(row('멀리건 뒤 트러블') && row('멀리건 뒤 트러블')[19] === '1', `${row('멀리건 뒤 트러블')}`);
+});
 console.log(`\n결과: ${pass}개 통과 · ${fail}개 실패`);
 process.exit(fail ? 1 : 0);

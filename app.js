@@ -8,7 +8,7 @@
 // 기능이 추가될 때마다 여기 숫자를 올리고 CHANGELOG.md 에 기록을 남깁니다.
 // ⚠️ 이것은 API.VERSION(서버 통신 동기화용)과 다릅니다. 서버를 안 건드리는
 //    프런트 변경이면 API.VERSION 은 그대로 두고 APP_VERSION 만 올리세요.
-const APP_VERSION = 'v12.82.1';
+const APP_VERSION = 'v12.83.0';
 
 // ── 기본 골프장 (서버에서 못 불러올 때만 쓰는 비상용) ──
 const DEF = [
@@ -505,7 +505,9 @@ function fetchRounds() {
 // 저장: 이 기기가 들고 있던 목록을 그대로 올리면, 그새 다른 기기(폰↔PC)에서 지운 라운드는 되살아나고
 // 새로 만든 라운드는 지워진다. 그래서 보내기 직전에 서버 최신 목록을 받아 이 기기의 대기분만 얹어 보낸다.
 // 서버 목록을 못 받으면 덮어쓰지 않는다(대기분은 기기에 남아 다음에 자동 재시도).
-// 서버 v13+ 는 보낸 목록을 "고치거나 붙이기"만 하고, 삭제는 dels 로 콕 집은 것만 표시한다(목록 전체는 옛 서버 호환용).
+// 서버(v13+)는 보낸 라운드를 "고치거나 붙이기"만 하고, 삭제는 dels 로 콕 집은 것만 표시한다.
+// 그래서 바뀐 라운드(대기분 edits)만 보낸다(v12.83.0 — 예전엔 저장마다 전체 목록을 보냈음).
+// A.rounds = 서버 목록 + 대기분이므로, 대기분 밖의 라운드는 이미 서버에 있다. 옛 서버는 API.VERSION 이 달라 통신 자체가 막힌다.
 async function pushRounds() {
   saveRoundsCache();
   return queueSync(async () => {
@@ -514,11 +516,12 @@ async function pushRounds() {
     const a = applyServerRounds(rr.rounds, rr.deleted);
     if (a.changed && curPg() === 'home') renderHome();   // 다른 기기에서 바뀐 내용이 홈에 바로 보이게
     if (!a.needSync) return { ok: true };               // 보낼 변경이 없으면 서버를 건드리지 않음
-    const snap = pendGet(), sent = A.rounds.slice();   // 이번 요청이 실어 보내는 대기분·목록
+    const snap = pendGet(), all = A.rounds.slice();    // 이번 요청이 실어 보내는 대기분 · 보낸 뒤 서버에 있을 목록
     snap.dels = snap.dels.filter(d => !delHeld(d));    // 되돌리기 대기 중인 삭제는 아직 안 보낸다(대기목록엔 그대로 남음)
     if (!Object.keys(snap.edits).length && !snap.dels.length) return { ok: true };   // 보낼 게 그것뿐이면 서버를 건드리지 않음
+    const sent = Object.keys(snap.edits).map(k => snap.edits[k]).filter(x => x && x.id != null);
     const r = await callAPI(() => API.saveRounds(sent, snap.dels));
-    if (r && r.ok) { pendResolve(snap); seenSet(sent); }
+    if (r && r.ok) { pendResolve(snap); seenSet(all); }
     return r;
   });
 }
@@ -1772,27 +1775,31 @@ function exportScorecards() {
   rounds.forEach((r, idx) => {
     const pars = roundPars(r);                   // 그 라운드에 박제된 홀별 파(18칸)
     const sc = r.scores || [], pu = r.puttsArr || [], gi = r.girArr || [], fi = r.firArr || [], mu = r.mulliArr || [], tp = r.tpArr || [];
-    const at18 = (arr, i) => (arr[i] === undefined || arr[i] === null) ? '' : arr[i];
+    const on = i => sc[i] > 0;                   // 입력한 홀만 값을 적는다(안 친 홀은 빈칸 — 퍼팅 기본값 2 등이 새지 않게)
+    const row = f => Array.from({ length: 18 }, (_, i) => on(i) ? f(i) : '');
 
     push([`■ 라운드 ${idx + 1}`]);
     push(['골프장', r.courseName || '', '코스 구성', r.courseLbl || '']);
     push(['날짜', r.date || '', '날씨', r.weather || '']);
     push(['동반자', r.partner || '', '메모', r.memo || '']);
-    push(['총타수', r.score, '오버파', vsL(r.vs)]);
-    push(['FIR(%)', firPctOf(r), 'GIR(%)', girPctOf(r), '총퍼팅', r.putts, '멀리건', r.mulligan || 0, '티샷 해저드·OB', r.tpCount || 0, '티샷 트러블', trbCountOf(r), '멀리건 뒤 트러블', trbMulCountOf(r)]);
+    push(['오버파', vsL(r.vs), 'FIR(%)', firPctOf(r), 'GIR(%)', girPctOf(r)]);   // 총타수·퍼팅·횟수는 아래 표의 '합계' 칸에 있음
 
     // ── 홀 테이블 (홀 번호 + 홀별 파 구성 포함) ──
     const holeHdr = ['']; for (let i = 0; i < 18; i++) holeHdr.push('홀' + (i + 1)); holeHdr.push('합계');
     push(holeHdr);
     push(['파', ...pars.slice(0, 18), sum(pars)]);
-    push(['스코어', ...Array.from({ length: 18 }, (_, i) => at18(sc, i)), r.score]);
-    push(['퍼팅', ...Array.from({ length: 18 }, (_, i) => at18(pu, i)), r.putts]);
-    push(['GIR', ...Array.from({ length: 18 }, (_, i) => gi[i] ? 'O' : ''), girCountOf(r)]);
-    push(['FIR', ...Array.from({ length: 18 }, (_, i) => pars[i] === 3 ? '-' : (fi[i] && !mu[i] && !tp[i] ? 'O' : '')), firCountOf(r)]);
-    push(['멀리건', ...Array.from({ length: 18 }, (_, i) => mu[i] === MULL_OB ? 'OB' : mu[i] === MULL_HZ ? '해저드' : mu[i] ? 'O' : ''), r.mulligan || 0]);
-    push(['티샷 해저드·OB', ...Array.from({ length: 18 }, (_, i) => tp[i] === 2 ? 'OB' : tp[i] ? '해저드' : ''), r.tpCount || 0]);
-    push(['티샷 트러블', ...Array.from({ length: 18 }, (_, i) => trbOf(r, i, pars[i]) ? 'O' : ''), trbCountOf(r)]);
-    push(['멀리건 뒤 트러블', ...Array.from({ length: 18 }, (_, i) => trbMulOf(r, i, pars[i]) ? 'O' : ''), trbMulCountOf(r)]);
+    const cnt = f => row(f).filter(v => v && v !== '-').length;
+    push(['스코어', ...row(i => sc[i]), r.score]);
+    push(['퍼팅', ...row(i => pu[i] || 0), puttTotal(sc, pu)]);
+    push(['GIR', ...row(i => gi[i] ? 'O' : ''), girCountOf(r)]);
+    push(['FIR', ...row(i => pars[i] === 3 ? '-' : (fi[i] && !mu[i] && !tp[i] ? 'O' : '')), firCountOf(r)]);
+    const muF = i => mu[i] === MULL_OB ? 'OB' : mu[i] === MULL_HZ ? '해저드' : mu[i] ? 'O' : '';
+    const tpF = i => tp[i] === 2 ? 'OB' : tp[i] ? '해저드' : '';
+    const trF = i => trbOf(r, i, pars[i]) ? 'O' : '', tmF = i => trbMulOf(r, i, pars[i]) ? 'O' : '';
+    // 한 번도 없었던 항목(멀리건·해저드/OB·트러블)은 줄째 뺀다 — 빈 줄만 늘어나지 않게
+    [['멀리건', muF], ['티샷 해저드·OB', tpF], ['티샷 트러블', trF], ['멀리건 뒤 트러블', tmF]].forEach(([nm, f]) => {
+      const n = cnt(f); if (n) push([nm, ...row(f), n]);
+    });
     blank();
   });
 
@@ -1904,6 +1911,8 @@ function updateNewsHTML() {
   ${li('🔄 <b>멀리건 뒤 트러블</b> — 멀리건을 켠 홀은 같은 버튼으로 다시 친 샷의 트러블을 따로 기록·집계해요.')}
   ${li('⛳ <b>티샷 벌타 자동 반영</b> — 티샷 해저드는 +1타, OB 는 +2타가 "온그린까지"에 자동으로 더해져요(멀리건 뒤 다시 친 샷도 같음). 바꾸거나 풀면 그만큼 다시 빠져요.')}
   ${li('📊 <b>FIR·GIR 기준 통일</b> — 라운드 카드·상세·추세·기록의 FIR 은 이제 통계 화면과 같이 "친 파4·5 홀 중 페어웨이", GIR 은 "친 홀 중 온그린"으로 계산해요(예전엔 파3·안 친 홀까지 18홀로 나눠 낮게 나왔어요). 기록 자체는 바뀌지 않아요.')}
+  ${li('📥 <b>엑셀(CSV) 내보내기 정리</b> — 안 친 홀은 빈칸, 표 합계와 겹치던 요약은 빼고 오버파·FIR·GIR 만 남겼어요. 한 번도 없었던 멀리건·해저드/OB·트러블 줄은 빠져요.')}
+  ${li('⚡ 저장할 때 바뀐 라운드만 서버로 보내서 기록이 많아도 저장이 가벼워졌어요.')}
   ${li('🛠️ 이어서 입력하는 라운드에서 입력 전 홀에 스코어가 저절로 들어가던 문제, 10번 홀부터 시작하면 아래 오버파가 틀리던 문제 등을 고쳤어요.')}
 
   <div style="margin-top:14px;padding-top:10px;border-top:.5px solid var(--bd);font-size:11px;color:var(--t3)">📌 ${APP_VERSION} · 업데이트될 때마다 이 글이 자동으로 바뀝니다.</div>`;

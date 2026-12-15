@@ -492,5 +492,105 @@ t('잠금을 못 잡아도 기록 받아오기는 그대로 된다(접속 기록
   assert(lastOf(b, '장재혁') === before, '잠금을 못 잡았으면 접속 기록은 이번엔 건너뜀');
 });
 
+console.log('\n[v17 시트 정리] 요약 칸·중복 줄·일지·tidyRounds');
+
+// 파4 14홀·파3 4홀, 앞 9홀만 친 라운드: 친 9홀 중 파4 7홀 → 페어웨이 4홀(그중 1홀은 멀리건) · 온그린 3홀
+const HP = [4, 3, 4, 4, 3, 4, 4, 4, 4, 4, 3, 4, 4, 3, 4, 4, 4, 4];
+const RP = (id, extra) => R(id, 45, Object.assign({
+  holePars: HP, scores: [5, 3, 4, 5, 3, 6, 4, 5, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  girArr: [false, true, true, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false],
+  firArr: [true, false, true, true, false, false, true, false, true, false, false, false, false, false, false, false, false, false],
+  mulliArr: [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], tpArr: Array(18).fill(0),
+  gir: 17, fir: 22,                                                // 예전 기준(18홀 분모)으로 저장된 값
+}, extra || {}));
+const rowOf = (b, id) => b.roundsSheet().data.slice(1).find(r => String(JSON.parse(r[14]).id) === String(id));
+
+t('라운드 시트의 GIR%·FIR% 칸은 앱 화면과 같은 기준(친 홀 · 파4·5 첫 티샷)으로 서버가 계산한다', () => {
+  const b = setup();
+  b.api.post('장재혁', { action: 'saveRounds', rounds: [RP(1)] });
+  const r = rowOf(b, 1);
+  assert(r[11] === 33 && r[12] === 57, `GIR 3/9=33 · FIR 4/7=57 이어야 하는데 ${r[11]} · ${r[12]}`);
+  assert(JSON.parse(r[14]).gir === 17, '상세 JSON 은 앱이 보낸 그대로');
+});
+
+t('홀 기록이 없는 옛 라운드는 앱이 보낸 GIR·FIR 을 그대로 적는다', () => {
+  const b = setup();
+  b.api.post('장재혁', { action: 'saveRounds', rounds: [R(2, 90, { gir: 40, fir: 50 })] });
+  const r = rowOf(b, 2);
+  assert(r[11] === 40 && r[12] === 50, `${r[11]} · ${r[12]}`);
+});
+
+t('같은 라운드가 시트에 두 줄 있어도 앱에는 한 번만 보내고(첫 줄), 회원 목록 개수도 한 번만 센다', () => {
+  const b = setup();
+  b.api.post('장재혁', { action: 'saveRounds', rounds: [R(1, 90), R(2, 88)] });
+  b.roundsSheet().data.push(b.g.roundRow_('장재혁', R(1, 70), ''));       // 예전에 생긴 중복 줄
+  const got = b.api.get('장재혁', 'getRounds');
+  assert(eq(ids(got.rounds), [1, 2]) && got.rounds.find(r => r.id === 1).score === 90, `[${ids(got.rounds)}] ${JSON.stringify(got.rounds.map(r => r.score))}`);
+  const u = b.api.get('관리자', 'getUsers').users.find(x => x.username === '장재혁');
+  assert(u.rounds === 2, `2개여야 하는데 ${u.rounds}`);
+  assert(b.roundsSheet().data.length === 4, '중복 줄도 지우지 않는다');
+});
+
+t('작성 중 라운드의 자동 저장은 일지에 "추가" 1줄 + "작성중" 1줄만 남기고, 정식 저장 뒤 수정·삭제는 새 줄로 쌓인다', () => {
+  const b = setup();
+  const L = () => b.logSheet().data.slice(1).filter(r => r[2] === '7').map(r => r[3]);
+  b.api.post('장재혁', { action: 'saveRounds', rounds: [R(7, 5, { isDraft: true, updatedAt: 1 })] });
+  for (let k = 2; k <= 10; k++) {
+    b.api.post('박유림', { action: 'saveRounds', rounds: [R(100 + k, 90, { updatedAt: k })] });   // 다른 사람 저장이 사이에 끼어도
+    b.api.post('장재혁', { action: 'saveRounds', rounds: [R(7, 5 * k, { isDraft: true, updatedAt: k })] });
+  }
+  assert(eq(L(), ['추가', '작성중']), `일지 ${JSON.stringify(L())}`);
+  const last = b.logSheet().data.slice(1).find(r => r[2] === '7' && r[3] === '작성중');
+  assert(JSON.parse(last[4]).score === 50, '작성중 줄은 가장 최근 값');
+  b.api.post('장재혁', { action: 'saveRounds', rounds: [R(7, 52, { isDraft: false, updatedAt: 11 })] });   // 정식 저장
+  b.api.post('장재혁', { action: 'saveRounds', rounds: [R(7, 53, { isDraft: false, updatedAt: 12 })] });
+  b.api.post('장재혁', { action: 'saveRounds', rounds: [], dels: [7] });
+  assert(eq(L(), ['추가', '작성중', '수정', '수정', '삭제']), `일지 ${JSON.stringify(L())}`);
+});
+
+t('다른 동작 뒤의 작성 중 저장은 그 동작 줄을 고치지 않고 새 "작성중" 줄을 만든다', () => {
+  const b = setup();
+  const L = () => b.logSheet().data.slice(1).filter(r => r[2] === '8').map(r => r[3]);
+  b.api.post('장재혁', { action: 'saveRounds', rounds: [R(8, 5, { isDraft: true, updatedAt: 1 })] });
+  b.api.post('장재혁', { action: 'saveRounds', rounds: [R(8, 6, { isDraft: true, updatedAt: 2 })] });
+  b.tick(); b.api.post('장재혁', { action: 'saveRounds', rounds: [], dels: [8] });
+  b.tick(5000); b.api.post('장재혁', { action: 'saveRounds', rounds: [R(8, 7, { isDraft: true, updatedAt: b.g.Date.now() })] });   // 되살림
+  b.tick(); b.api.post('장재혁', { action: 'saveRounds', rounds: [R(8, 8, { isDraft: true, updatedAt: b.g.Date.now() })] });
+  assert(eq(L(), ['추가', '작성중', '삭제', '되살림', '작성중']), `일지 ${JSON.stringify(L())}`);
+});
+
+t('tidyRounds: 백업 뒤 GIR%·FIR% 두 칸만 다시 계산하고, 상세 JSON·삭제시각·다른 칸·줄 수는 그대로', () => {
+  const b = setup();
+  b.api.post('장재혁', { action: 'saveRounds', rounds: [RP(1), R(2, 90, { gir: 40, fir: 50 })] });
+  b.api.post('박유림', { action: 'saveRounds', rounds: [RP(3)] });
+  b.api.post('박유림', { action: 'saveRounds', rounds: [], dels: [3] });
+  const sh = b.roundsSheet();
+  sh.data.slice(1).forEach(r => { r[11] = 17; r[12] = 22; });             // 예전 서버가 적은 값
+  sh.data.push(['장재혁', '', '', '', '', '', '', '', '', '', '', 5, 5, '', '{깨진 JSON', '']);   // 못 읽는 줄
+  const before = JSON.parse(JSON.stringify(sh.data));
+  b.g.tidyRounds();
+  assert(b.backups.n === 1, '실행 전 백업');
+  assert(sh.data.length === before.length, '줄 수 그대로');
+  sh.data.forEach((r, i) => r.forEach((v, j) => {
+    if (i > 0 && (j === 11 || j === 12) && i < before.length - 1) return;
+    assert(v === before[i][j], `${i + 1}번째 줄 ${j + 1}번째 칸이 바뀜: ${before[i][j]} → ${v}`);
+  }));
+  assert(rowOf(b, 1)[11] === 33 && rowOf(b, 1)[12] === 57, `라운드1 ${rowOf(b, 1)[11]} · ${rowOf(b, 1)[12]}`);
+  assert(rowOf(b, 2)[11] === 40 && rowOf(b, 2)[12] === 50, '홀 기록 없는 라운드는 JSON 의 값');
+  assert(rowOf(b, 3)[11] === 33 && rowOf(b, 3)[15], '삭제 표시된 줄도 칸만 고치고 삭제시각 그대로');
+  const n = b.backups.n; b.g.tidyRounds();
+  assert(b.backups.n === n + 1 && b.logs.some(m => /다시 계산 0줄/.test(m)), '두 번 실행해도 안전(바꿀 것 없음)');
+});
+
+t('tidyRounds: 박제된 파가 없는 옛 라운드는 골프장 목록의 홀 파로 계산한다', () => {
+  const b = setup();
+  b.g.sheet_('공식코스').appendRow([JSON.stringify({ name: 'Dazaifu', layouts: [{ name: 'A', holes: HP.slice(0, 9) }, { name: 'B', holes: HP.slice(9) }] }), '관리자', '']);
+  const r = RP(5, { courseLbl: 'A+B' }); delete r.holePars;
+  b.api.post('장재혁', { action: 'saveRounds', rounds: [r] });
+  assert(rowOf(b, 5)[11] === 17, '저장 때는(골프장 조회 없이) 앱이 보낸 값');
+  b.g.tidyRounds();
+  assert(rowOf(b, 5)[11] === 33 && rowOf(b, 5)[12] === 57, `${rowOf(b, 5)[11]} · ${rowOf(b, 5)[12]}`);
+});
+
 console.log(`\n${fail === 0 ? '✅' : '❌'} 통과 ${pass} · 실패 ${fail}\n`);
 process.exit(fail === 0 ? 0 : 1);
