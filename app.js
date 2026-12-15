@@ -930,7 +930,7 @@ function setTee(i, key) {
   const penDiff = teePenOf(i) - penBefore;                            // 해저드 +1 · OB +2 — 고르면 더하고, 바꾸거나 풀면 차이만큼 되돌린다
   if (penDiff) {
     if (!A.sc.og) A.sc.og = Array(18).fill(0);
-    if (A.sc.og[i] > 0) { A.sc.og[i] = Math.max(1, Math.min(10, A.sc.og[i] + penDiff)); recalcHole(i); }   // 이미 입력한 홀만 고침(입력 전이면 미리보기에 자동 포함)
+    if (A.sc.og[i] > 0) { A.sc.og[i] = Math.max(1, A.sc.og[i] + penDiff); recalcHole(i); }   // 이미 입력한 홀만 고침(입력 전이면 미리보기에 자동 포함)
     toast(penDiff > 0 ? `⛳ 벌타 +${penDiff}타를 온그린까지에 넣었어요` : `⛳ 벌타 ${penDiff}타를 온그린까지에서 뺐어요`);
   }
   renderSC(); autoSaveSC();
@@ -957,7 +957,7 @@ function ogAdj(i, d) {
   if (A.sc.ro) return;
   if (!A.sc.og) A.sc.og = Array(18).fill(0);
   if (!A.sc.og[i]) A.sc.og[i] = ogDefault(i);                        // 처음 누르면 기본값(파−2 + 티샷 벌타)에서 시작
-  A.sc.og[i] = Math.max(1, Math.min(10, A.sc.og[i] + d));
+  A.sc.og[i] = Math.max(1, Math.min(10 + teePenOf(i), A.sc.og[i] + d));   // 상한 10 은 벌타를 뺀 타수 기준 — 티샷 벌타를 넣었다 빼도 원래 값으로 돌아오게
   recalcHole(i); renderSC(); autoSaveSC();
 }
 function puttAdjW(i, d) {

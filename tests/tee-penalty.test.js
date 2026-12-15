@@ -84,9 +84,19 @@ t('벌타 없는 결과끼리 바꾸면 og 그대로 · 토스트 없음 (페어
   const sc = entered(3, 2); setTee(0, 'fw'); setTee(0, 'rough'); setTee(0, 'bunker');
   assert(sc.og[0] === 3 && getToasts().length === 0, JSON.stringify([sc.og[0], getToasts()]));
 });
-t('범위 유지: og 9 → OB → 10 (넘지 않음)', () => {
+t('상한 10 은 벌타 뺀 타수 기준: og 9 → OB → 11 → 풀면 9 (원래 값으로)', () => {
   const sc = entered(9, 2); setTee(0, 'ob');
-  assert(sc.og[0] === 10, String(sc.og[0]));
+  assert(sc.og[0] === 11 && sc.scores[0] === 13, JSON.stringify([sc.og[0], sc.scores[0]]));
+  setTee(0, 'ob'); assert(sc.og[0] === 9, String(sc.og[0]));
+});
+t('상한: og 10 · OB → 12, + 눌러도 12 · 해저드로 바꾸면 11 · 풀면 10', () => {
+  const sc = entered(10, 2); setTee(0, 'ob'); assert(sc.og[0] === 12);
+  ogAdj(0, 1); assert(sc.og[0] === 12, String(sc.og[0]));
+  setTee(0, 'hazard'); assert(sc.og[0] === 11, String(sc.og[0]));
+  setTee(0, 'hazard'); assert(sc.og[0] === 10, String(sc.og[0]));
+});
+t('벌타 없으면 ± 조정 상한은 예전처럼 10', () => {
+  const sc = entered(10, 2); ogAdj(0, 1); assert(sc.og[0] === 10, String(sc.og[0]));
 });
 t('범위 유지: og 1 → 해저드 → 2 → 풀면 1 (1 밑으로 안 감)', () => {
   const sc = entered(1, 1); setTee(0, 'hazard'); assert(sc.og[0] === 2); setTee(0, 'hazard');
