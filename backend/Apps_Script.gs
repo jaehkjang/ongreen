@@ -1,5 +1,5 @@
 // ============================================================
-// 온그린 백엔드 (Apps Script) — v15-2026.10.19
+// 온그린 백엔드 (Apps Script) — v17-2026.12.15
 // ------------------------------------------------------------
 // [방 나누기]
 //   ① 설정/공용  ② 라우팅  ③ 인증  ④ 라운드(절대 안 지움)
@@ -25,16 +25,24 @@
 //     가입해 관리자가 되는 것을 막기 위함. 관리자를 새로 정할 땐 그 사람이 먼저 일반 가입 → ADMINS 에 이름 추가.
 //   · 관리자 계정은 회원 삭제로 지울 수 없다(지워지면 위 자동 가입 구멍이 다시 생기므로).
 //
+// [v17 시트 정리] — 2026-12-15
+//   · 라운드 시트의 GIR%·FIR% 칸을 앱 화면과 같은 기준(입력한 홀만 · FIR 은 파4·5 첫 티샷)으로 서버가 직접 계산.
+//     예전 줄은 tidyRounds 를 한 번 실행하면 그 두 칸만 다시 계산된다(상세 JSON·삭제시각·다른 칸은 안 건드림).
+//   · 같은 라운드(이름+id)가 두 줄 있으면, 저장이 고치는 첫 줄만 앱에 보낸다(예전엔 둘 다 보내 목록에 겹쳐 보일 수 있었음).
+//   · '라운드_기록' 일지: 작성 중(임시저장) 라운드의 자동 저장은 그 라운드의 직전 '작성중' 한 줄을 최신 값으로 고친다
+//     (2초마다 한 줄씩 쌓여 시트·매일 백업이 불어나던 것). 추가·정식 저장 뒤 수정·삭제·되살림은 지금처럼 계속 쌓는다.
+//
 // [최초 1회 / 업데이트 시 할 일]
 //   1) 이 파일 전체를 Apps Script 편집기 Code.gs 에 붙여넣고 저장
 //   2) 메뉴 ▶ 실행 ▶ setup  (권한 허용 → 일지 시트·매일 백업 예약·첫 백업 생성)
 //   3) 배포 ▶ 배포 관리 ▶ (연필) ▶ 버전: 새 버전 ▶ 배포   (URL 은 그대로)
-//   4) 지워진 기록 복구: recover1_collect 를 "완료" 가 나올 때까지 반복 실행
+//   4) (v17 한 번만) 메뉴 ▶ 실행 ▶ tidyRounds  — 예전 줄의 GIR%·FIR% 칸 재계산(실행 전 자동 백업)
+//   5) 지워진 기록 복구: recover1_collect 를 "완료" 가 나올 때까지 반복 실행
 //      → recover2_preview 로 사람별 되살릴 개수 확인 → recover3_apply 실행
 // ============================================================
 
 // ── ① 설정/공용 ─────────────────────────────────────────────
-const VERSION = 'v16-2026.11.04';   // ← 프론트(api.js)와 반드시 동일하게 유지
+const VERSION = 'v17-2026.12.15';   // ← 프론트(api.js)와 반드시 동일하게 유지
 
 const SHEETS = {
   users:   ['이름', 'PIN해시', '가입일', '마지막접속'],   // 마지막접속 = 마지막으로 앱을 쓴 시각(ms, v16)
@@ -256,12 +264,44 @@ function readRoundRows_(sh) {
   return n < 1 ? [] : sh.getRange(2, 1, n, RW).getValues();
 }
 function parseRound_(s) { try { const o = JSON.parse(s); return (o && typeof o === 'object') ? o : null; } catch (e) { return null; } }
-function roundRow_(u, r, delAt) {
+// 시트 한 줄 = 사람이 보는 요약 칸 + 상세 JSON(앱이 읽는 유일한 원본) + 삭제시각. 요약 칸은 JSON 에서만 만든다.
+function roundRow_(u, r, delAt, courses) {
+  const p = roundPcts_(r, courses);
   return [
     u, r.date || '', r.courseName || '', r.courseLbl || '', r.weather || '', r.partner || '', r.memo || '',
-    r.score || 0, r.vs || 0, r.par || 72, r.putts || 0, r.gir || 0, r.fir || 0, r.mulligan || 0,
+    r.score || 0, r.vs || 0, r.par || 72, r.putts || 0, p.gir, p.fir, r.mulligan || 0,
     JSON.stringify(r), delAt || ''
   ];
+}
+// 홀별 파: 라운드에 박제된 값 → 없으면(옛 라운드) 골프장 목록에서 찾음(courses 를 준 경우만) → 모르면 null
+function roundParsSrv_(r, courses) {
+  if (Array.isArray(r.holePars) && r.holePars.length === 18) return r.holePars;
+  if (!courses) return null;
+  const c = (r.courseId && courses.find(x => x && x.id && String(x.id) === String(r.courseId))) || courses.find(x => x && x.name === r.courseName);
+  if (!c || !Array.isArray(c.layouts)) return null;
+  const nm = (Array.isArray(r.layoutNames) && r.layoutNames.length === 2) ? r.layoutNames
+    : (r.courseLbl && String(r.courseLbl).includes('+') ? String(r.courseLbl).split('+') : null);
+  const byName = n => (c.layouts.find(l => l && l.name === n) || {}).holes;
+  let h0 = nm ? byName(nm[0]) : null, h1 = nm ? byName(nm[1]) : null;
+  if (!h0 || !h1) { const li = Array.isArray(r.layoutIdx) ? r.layoutIdx : [0, 1]; h0 = (c.layouts[li[0]] || {}).holes; h1 = (c.layouts[li[1]] || {}).holes; }
+  return [].concat(h0 || Array(9).fill(4), h1 || Array(9).fill(4));
+}
+// GIR%·FIR% — 앱(stat.js girPctOf·firPctOf)과 같은 기준. 홀 기록이 없거나 파를 모르면 앱이 보낸 값 그대로.
+//   GIR = 입력한 홀 중 온그린 · FIR = 입력한 파4·5 홀 중 첫 티샷 페어웨이(멀리건·티샷 해저드/OB 홀 제외)
+function roundPcts_(r, courses) {
+  const keep = { gir: Number(r.gir) || 0, fir: Number(r.fir) || 0 };
+  const sc = r.scores, gi = r.girArr, fi = r.firArr;
+  if (!Array.isArray(sc) || !Array.isArray(gi) || !Array.isArray(fi)) return keep;
+  const hp = roundParsSrv_(r, courses);
+  if (!hp) return keep;
+  const mu = r.mulliArr || [], tp = r.tpArr || [];
+  let n = 0, g = 0, n4 = 0, f = 0;
+  for (let i = 0; i < 18; i++) {
+    if (!(Number(sc[i]) > 0)) continue;
+    n++; if (gi[i]) g++;
+    if ((Number(hp[i]) || 4) > 3) { n4++; if (fi[i] && !mu[i] && !tp[i]) f++; }
+  }
+  return { gir: n ? Math.round(g / n * 100) : 0, fir: n4 ? Math.round(f / n4 * 100) : 0 };
 }
 // 날짜 최신순 → 같은 날이면 나중에 만든 라운드 먼저 (앱 홈 목록 순서)
 function sortRounds_(list) {
@@ -274,11 +314,14 @@ function sortRounds_(list) {
 
 function getRounds_(u) {
   const rows = readRoundRows_(SH_ROUNDS());
-  const out = [], deleted = [];
+  const out = [], deleted = [], seen = {};
   rows.forEach(r => {
     if (r[0] !== u) return;
     const o = parseRound_(r[C_JSON]);                   // 마지막 칸(상세 JSON)에서 복원
     if (!o || o.id == null) return;
+    const k = String(o.id);
+    if (seen[k]) return;                                // 같은 id 가 두 줄이면 저장이 고치는 첫 줄만(saveRounds_ 와 같은 기준)
+    seen[k] = true;
     if (r[C_DEL]) deleted.push(o.id); else out.push(o);
   });
   return { rounds: sortRounds_(out), deleted };
@@ -322,7 +365,8 @@ function saveRounds_(u, rounds, dels) {
     }
     const nr = roundRow_(u, r, '');
     if (i < rows.length) { rows[i] = nr; touched[i] = true; } else appends[i - rows.length] = nr;
-    logs.push([stamp, u, k, delAt ? '되살림' : '수정', json]);
+    const draft = !delAt && curObj.isDraft && r.isDraft;   // 작성 중 자동 저장 → 일지는 그 라운드의 '작성중' 한 줄만 최신으로
+    logs.push([stamp, u, k, delAt ? '되살림' : draft ? LOG_DRAFT : '수정', json]);
   });
   (Array.isArray(dels) ? dels : []).forEach(id => {
     if (id == null) return;
@@ -341,11 +385,28 @@ function saveRounds_(u, rounds, dels) {
 }
 
 // 일지 쓰기가 실패해도(시트 용량 등) 본 저장은 이미 끝났으므로 저장을 실패로 만들지 않는다.
+// '작성중'(작성 중 라운드의 자동 저장) 줄은, 최근 LOG_TAIL 줄 안에서 그 라운드의 마지막 일지가 '작성중'이면 그 줄을 고친다.
+//  → 라운드 하나를 치는 동안 일지는 '추가' 1줄 + '작성중' 1줄. 다른 동작(추가·수정·삭제·되살림·복구)은 고치지 않고 늘 새 줄.
+const LOG_DRAFT = '작성중', LOG_TAIL = 50;
 function appendLog_(logs) {
   if (!logs.length) return;
   try {
-    const sh = SH_LOG();
-    sh.getRange(sh.getLastRow() + 1, 1, logs.length, SHEETS.log.length).setValues(logs);
+    const sh = SH_LOG(), W = SHEETS.log.length;
+    const last = sh.getLastRow(), base = Math.max(2, last - LOG_TAIL + 1);
+    let tail = null;                                   // 최근 줄의 [사용자, id, 동작] — 필요할 때만 한 번 읽음
+    const add = [];
+    logs.forEach(l => {
+      if (l[3] === LOG_DRAFT) {
+        if (!tail) tail = last >= base ? sh.getRange(base, 2, last - base + 1, 3).getValues() : [];
+        for (let j = tail.length - 1; j >= 0; j--) {
+          if (tail[j][0] !== l[1] || String(tail[j][1]) !== String(l[2])) continue;
+          if (tail[j][2] === LOG_DRAFT) { sh.getRange(base + j, 1, 1, W).setValues([l]); return; }
+          break;                                       // 그 라운드의 마지막 일지가 다른 동작이면 새 줄
+        }
+      }
+      add.push(l);
+    });
+    if (add.length) sh.getRange(last + 1, 1, add.length, W).setValues(add);
   } catch (e) { console.error('라운드_기록 쓰기 실패: ' + e); }
 }
 
@@ -469,10 +530,19 @@ function getUsers_() {
   const sh = SH_USERS();
   if (sh.getLastRow() < 2) return [];
   const rows = sh.getRange(2, 1, sh.getLastRow() - 1, C_LAST).getValues();
-  const rdata = readRoundRows_(SH_ROUNDS()).filter(x => !x[C_DEL]);
+  const cnt = {};                                       // 사람별 라운드 수(삭제 표시 제외) — getRounds_ 와 같은 기준(같은 id 는 첫 줄만)
+  const seen = {};
+  readRoundRows_(SH_ROUNDS()).forEach(x => {
+    const o = parseRound_(x[C_JSON]);
+    if (!o || o.id == null) return;
+    const k = x[0] + '\u0001' + String(o.id);
+    if (seen[k]) return;
+    seen[k] = true;
+    if (!x[C_DEL]) cnt[x[0]] = (cnt[x[0]] || 0) + 1;
+  });
   return rows.filter(r => r[0]).map(r => ({
     username: r[0], joined: r[2], last: fmtTime_(r[C_LAST - 1]),   // v16: 예전엔 가입일(r[2])을 '마지막 접속'으로 보냈음
-    rounds: rdata.filter(x => x[0] === r[0]).length
+    rounds: cnt[r[0]] || 0
   }));
 }
 function resetUserPin_(target, pin) {
@@ -545,6 +615,35 @@ function resetAccounts() {
 }
 
 function openSheet() { Logger.log(ss_().getUrl()); }
+
+// ★ 라운드 시트 정리(v17, 한 번만 실행 · 여러 번 실행해도 안전) — 쓰기 전에 자동 백업.
+//   · GIR%·FIR% 두 칸(L·M열)만 상세 JSON 에서 앱과 같은 기준으로 다시 계산해 쓴다.
+//     줄을 지우거나 옮기지 않고, 상세 JSON·삭제시각·나머지 칸은 손대지 않는다.
+//   · 같은 사람의 같은 라운드 id 가 두 줄 이상이면 로그로 알려만 준다(앱은 첫 줄만 씀 — 지우지 않음).
+function tidyRounds() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(60000)) { Logger.log('서버가 바빠요. 잠시 후 다시 실행하세요.'); return; }
+  try {
+    const sh = SH_ROUNDS(), rows = readRoundRows_(sh);
+    if (!rows.length) { Logger.log('라운드가 없어요.'); return; }
+    backupNow();
+    const courses = readCourses_();
+    const seen = {}, dup = [];
+    let changed = 0, bad = 0;
+    const out = rows.map((r, i) => {
+      const o = parseRound_(r[C_JSON]);
+      if (!o) { bad++; return [r[11], r[12]]; }
+      if (o.id != null) { const k = r[0] + '\u0001' + String(o.id); if (seen[k]) dup.push(r[0] + ' id=' + o.id + ' (' + (i + 2) + '번째 줄)'); else seen[k] = true; }
+      const p = roundPcts_(o, courses);
+      if (Number(r[11]) !== p.gir || Number(r[12]) !== p.fir) changed++;
+      return [p.gir, p.fir];
+    });
+    if (changed) sh.getRange(2, 12, out.length, 2).setValues(out);
+    Logger.log('라운드 ' + rows.length + '줄 중 GIR%·FIR% 다시 계산 ' + changed + '줄' + (bad ? ' · 상세 JSON 을 못 읽은 줄 ' + bad + '개(그대로 둠)' : ''));
+    if (dup.length) Logger.log('같은 라운드가 두 줄 이상(앱은 첫 줄만 씀, 지우지 않음): ' + dup.join(', '));
+    Logger.log('✅ 정리 완료(백업 생성됨). 상세 JSON·삭제시각은 그대로입니다.');
+  } finally { lock.releaseLock(); }
+}
 
 // ── ⑩ 복구: 시트의 과거 버전들에서 지워진 라운드를 모아 되살린다 ──────
 // 구글 시트는 바뀔 때마다 버전(revision)을 남긴다. 각 버전을 엑셀(xlsx)로 받아 '라운드' 탭을 읽고,

@@ -653,6 +653,26 @@ const undoWorldTests = [
   }],
 ];
 
+// v12.83.0 — 저장 때 바뀐 라운드만 보내는가(예전엔 자동 저장마다 전체 목록)
+const payloadTests = [
+  ['저장할 때는 바뀐 라운드와 삭제만 보내고, 서버의 나머지 기록은 그대로 남는다', async () => {
+    const srv = makeServer([R(1, 90), R(2, 88), R(3, 95)]);
+    const sentLog = []; const orig = srv.API.saveRounds;
+    srv.API.saveRounds = async (rs, dels) => { sentLog.push({ ids: rs.map(r => r.id), dels: (dels || []).slice() }); return orig(rs, dels); };
+    const phone = makeDevice(srv);
+    await phone.open();
+    await phone.save(R(2, 80, { updatedAt: srv.backend.g.Date.now() + 1 }));
+    assert(sentLog.length === 1 && eq(sentLog[0].ids, [2]), `2번만 보내야 하는데 ${JSON.stringify(sentLog)}`);
+    assert(eq(ids(srv.rounds), [1, 2, 3]) && srv.rounds.find(r => r.id === 2).score === 80, `서버 [${ids(srv.rounds)}]`);
+    await phone.save(R(4, 99, { updatedAt: srv.backend.g.Date.now() + 2 }));
+    assert(eq(sentLog[1].ids, [4]), `새 라운드 4번만 보내야 하는데 ${JSON.stringify(sentLog[1])}`);
+    await phone.del(1);
+    assert(eq(sentLog[2].ids, []) && eq(sentLog[2].dels, [1]), `삭제만 보내야 하는데 ${JSON.stringify(sentLog[2])}`);
+    assert(eq(ids(srv.rounds), [2, 3, 4]), `서버 [${ids(srv.rounds)}]`);
+    assert(eq(phone.ids(), [2, 3, 4]), `화면 [${phone.ids()}]`);
+  }],
+];
+
 (async () => {
   const run = async (list, tag) => {
     for (const [name, fn] of list) {
@@ -660,13 +680,15 @@ const undoWorldTests = [
       catch (e) { console.log(`  ❌ ${tag}${name}\n     → ${e.message}`); fail++; }
     }
   };
-  console.log('\n[두 기기] 폰·PC 가 같은 기록을 보는가 — 옛 서버(전체 덮어쓰기)');
-  await run(asyncTests, '');
+  // v12.83.0 부터 앱은 바뀐 라운드만 보낸다 → "보낸 목록으로 전체 덮어쓰는" 옛 서버(v12 이하)는 API.VERSION 이 달라 통신 자체가 막힌다.
+  //   그래서 두 기기 흐름은 진짜 서버(backend/Apps_Script.gs)로만 돌린다. 저장 직전 조회가 0개를 받는 사고 재현은 옛 서버 모형 그대로 유지.
+  console.log('\n[두 기기] 서버가 잠깐 0개를 돌려준 사고(10/13) 재현');
   await run(accidentTests, '');
-  console.log('\n[두 기기] 같은 흐름을 새 서버(backend/Apps_Script.gs v13)로');
+  console.log('\n[두 기기] 폰·PC 가 같은 기록을 보는가 — 진짜 서버(backend/Apps_Script.gs)');
   const realMakeServer = makeServer;
   makeServer = makeRealServer;
-  await run(asyncTests, '[v13] ');
+  await run(asyncTests, '');
+  await run(payloadTests, '');
   makeServer = realMakeServer;
   console.log('\n[여러 사람] 관리자·사용자 + 진짜 새 서버(PIN·토큰 포함)');
   await run(worldTests, '');

@@ -69,6 +69,7 @@ function makeBackend() {
   const main = makeSpreadsheet('MAIN'); files.MAIN = main;
   const props = { SSID: 'MAIN', AUTH_SECRET: 'test-secret', ADMINS: '관리자,관리자1,관리자2' };
   let lockHeld = false, clock = 1_800_000_000_000;
+  const logs = [], backups = { n: 0 };
   const g = {
     console, JSON, Object, Array, String, Number, Math, Date: class extends Date {
       constructor(...a) { if (a.length) super(...a); else super(clock); }
@@ -90,7 +91,12 @@ function makeBackend() {
       formatDate: d => new Date(+d + 9 * 3600 * 1000).toISOString().slice(0, 16).replace('T', ' '),   // Asia/Seoul 'yyyy-MM-dd HH:mm'
     },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: s => ({ setMimeType: () => ({ body: JSON.parse(s) }) }) },
-    Logger: { log: () => {} },
+    Logger: { log: m => { logs.push(String(m)); } },
+    DriveApp: {                                         // 백업(backupNow) 흉내 — 사본을 만든 횟수만 센다
+      getFoldersByName: () => ({ hasNext: () => false }),
+      createFolder: () => ({}),
+      getFileById: () => ({ makeCopy: () => { backups.n++; } }),
+    },
   };
   vm.createContext(g);
   vm.runInContext(GAS_SRC, g);
@@ -109,7 +115,7 @@ function makeBackend() {
     post: (u, d) => g.doPost({ postData: { contents: JSON.stringify(Object.assign({ u, token: token(u) }, d)) } }).body,
   };
   return {
-    g, main, props, api, raw,
+    g, main, props, api, raw, logs, backups,
     tick: ms => { clock += ms || 1000; },
     setLockHeld: v => { lockHeld = v; },
     roundsSheet: () => main.getSheetByName('라운드'),
