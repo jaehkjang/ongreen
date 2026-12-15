@@ -8,7 +8,7 @@
 // 기능이 추가될 때마다 여기 숫자를 올리고 CHANGELOG.md 에 기록을 남깁니다.
 // ⚠️ 이것은 API.VERSION(서버 통신 동기화용)과 다릅니다. 서버를 안 건드리는
 //    프런트 변경이면 API.VERSION 은 그대로 두고 APP_VERSION 만 올리세요.
-const APP_VERSION = 'v12.80.0';
+const APP_VERSION = 'v12.82.0';
 
 // ── 기본 골프장 (서버에서 못 불러올 때만 쓰는 비상용) ──
 const DEF = [
@@ -25,7 +25,7 @@ let A = {
         scores: Array(18).fill(0), putts: Array(18).fill(2), og: Array(18).fill(0),
         gir: Array(18).fill(false), fir: Array(18).fill(false),
         mulli: Array(18).fill(0), tp: Array(18).fill(0), teeSel: Array(18).fill(null), miss: Array(18).fill(''),
-        xhz: Array(18).fill(0), xob: Array(18).fill(0), ap: Array(18).fill(''), trb: Array(18).fill(0),
+        xhz: Array(18).fill(0), xob: Array(18).fill(0), ap: Array(18).fill(''), trb: Array(18).fill(0), trbM: Array(18).fill(0),
         date: '', wx: '☀️ 맑음', partner: '', memo: '' } };
 
 // ── 📢 공지 게시판 (읽기 전용) ──
@@ -316,7 +316,7 @@ function goSelectCourse() {
   A.sc.partner = Q('nr-p').value; A.sc.memo = Q('nr-m').value;
   A.sc.eid = null; A.sc.ro = false; A.sc.hIdx = 0; A.sc.scores = Array(18).fill(0); A.sc.putts = Array(18).fill(2); A.sc.og = Array(18).fill(0);
   A.sc.gir = Array(18).fill(false); A.sc.fir = Array(18).fill(false); A.sc.mulli = Array(18).fill(0); A.sc.tp = Array(18).fill(0); A.sc.teeSel = Array(18).fill(null); A.sc.miss = Array(18).fill('');
-  A.sc.xhz = Array(18).fill(0); A.sc.xob = Array(18).fill(0); A.sc.ap = Array(18).fill(''); A.sc.trb = Array(18).fill(0);
+  A.sc.xhz = Array(18).fill(0); A.sc.xob = Array(18).fill(0); A.sc.ap = Array(18).fill(''); A.sc.trb = Array(18).fill(0); A.sc.trbM = Array(18).fill(0);
   cm('m-nr'); renderCourses(); showPg('course');
 }
 
@@ -344,6 +344,7 @@ function buildRound(isDraft) {
     missArr: [...(A.sc.miss || Array(18).fill(''))],   // 러프/벙커 구분(v12.37+) — 페널티 계산엔 안 쓰고 미스 유형 집계에만 씀
     xhzArr: [...(A.sc.xhz || Array(18).fill(0))], xobArr: [...(A.sc.xob || Array(18).fill(0))],   // 티샷 외(어프로치 등) 해저드·OB 횟수(v12.42+)
     trbArr: [...(A.sc.trb || Array(18).fill(0))],   // 티샷 트러블(정타 실패·구원 필요, v12.80+) 0/1 — 파4·5 첫 티샷(해저드·OB·멀리건 아님)일 때만 의미(trbOf). trbArr 없는 옛 기록 = 기록 안 함
+    trbMulArr: [...(A.sc.trbM || Array(18).fill(0))],   // 멀리건 뒤 트러블(v12.81+) 0/1 — 멀리건 받고 다시 친 샷이 정타 실패·구원 필요(trbMulOf). 첫 티샷 트러블(trbArr)과 따로 저장
     apArr: [...(A.sc.ap || Array(18).fill(''))],   // 레귤러온 실패 홀의 어프로치 붙인 거리(AP_OPTS 키, v12.56+ 발자국 기준 · v12.51~55 는 AP_LEGACY 의 m 기준 키)
     holePars: [...h],   // ★ 박제: 그날 홀별 파를 라운드에 함께 저장 → 나중에 골프장이 바뀌어도 안 흔들림
     updatedAt: Date.now()   // 마지막으로 고친 시각 — 서버(v13+)는 더 오래된 수정본이 새 수정본을 덮지 못하게 이 값을 비교한다
@@ -729,6 +730,7 @@ function openSC(id, ro) {
   A.sc.xhz = [...(r.xhzArr || Array(18).fill(0))]; A.sc.xob = [...(r.xobArr || Array(18).fill(0))];   // 티샷 외 해저드·OB(없는 옛 기록은 0)
   A.sc.ap = [...(r.apArr || Array(18).fill(''))];   // 어프로치 붙인 거리(없는 옛 기록은 빈 값)
   A.sc.trb = [...(r.trbArr || Array(18).fill(0))];   // 티샷 트러블(없는 옛 기록은 0) — 다시 저장해도 값이 그대로 남게 반드시 복원
+  A.sc.trbM = [...(r.trbMulArr || Array(18).fill(0))];   // 멀리건 뒤 트러블(v12.81 이전 기록은 0) — 반드시 복원
   // 온그린 타수는 저장하지 않으므로(스코어=온그린+퍼팅) 기존 기록에서 역산해 복원한다.
   A.sc.og = pars.map((p, i) => { const s = A.sc.scores[i] || 0, pt = A.sc.putts[i] || 0; return s > 0 ? Math.max(0, s - pt) : Math.max(1, p - 2); });
   A.sc.teeSel = deriveTeeSel();   // 티샷 선택 칩 상태도 fir/mulli/tp 로부터 추정 복원(러프/미선택은 구분 불가 → 미선택으로)
@@ -890,18 +892,21 @@ function deriveTeeSel() {                          // 저장된 라운드를 다
 }
 function setTee(i, key) {
   if (A.sc.ro) return;
+  if (!A.sc.trb) A.sc.trb = Array(18).fill(0);
+  if (!A.sc.trbM) A.sc.trbM = Array(18).fill(0);
   if (key === 'mull') {                                                // 멀리건은 결과 칩과 별개로 켜고 끔
     A.sc.mulli[i] = A.sc.mulli[i] ? 0 : 1;
-    if (A.sc.mulli[i] && A.sc.trb) A.sc.trb[i] = 0;                     // 멀리건 = 첫 샷이 벌타 → 트러블(첫 샷 기준) 아님
+    // 트러블은 첫 티샷(trb)과 멀리건 받고 다시 친 샷(trbM)을 따로 저장한다(v12.81.0) — 멀리건을 켜면 첫 티샷 트러블, 끄면 멀리건 뒤 트러블을 지운다
+    if (A.sc.mulli[i]) A.sc.trb[i] = 0; else A.sc.trbM[i] = 0;
     renderSC(); autoSaveSC(); return;
   }
-  // 🌲 트러블(v12.80.0): 결과 칩과 함께 켜는 별도 토글 — 정타가 안 맞았거나 다음 샷에 구원(레이업·탈출)이 필요한 곳으로 간 티샷.
-  //   파4·5 첫 티샷 기준이라, 첫 샷이 벌타로 이미 잡히는 해저드·OB·멀리건 홀에선 켤 수 없다(통계의 trbOf 와 같은 기준).
+  // 🌲 트러블(v12.80.0): 결과 칩과 함께 켜는 별도 토글 — 정타가 안 맞았거나 다음 샷에 구원(레이업·탈출)이 필요한 곳으로 간 티샷(파4·5).
+  //   해저드·OB 는 벌타로 이미 잡혀 켤 수 없다. 멀리건 홀이면 "멀리건 뒤 트러블"(다시 친 샷, trbM)로 따로 저장한다(v12.81.0, 통계 trbOf/trbMulOf 와 같은 기준).
   if (key === 'trb') {
-    if (getH()[i] === 3 || A.sc.mulli[i]) return;
+    if (getH()[i] === 3) return;
     const ts = teeState(i); if (ts === 'hazard' || ts === 'ob') return;
-    if (!A.sc.trb) A.sc.trb = Array(18).fill(0);
-    A.sc.trb[i] = A.sc.trb[i] ? 0 : 1; renderSC(); autoSaveSC(); return;
+    const arr = A.sc.mulli[i] ? A.sc.trbM : A.sc.trb;
+    arr[i] = arr[i] ? 0 : 1; renderSC(); autoSaveSC(); return;
   }
   // 멀리건 받은 첫 샷의 종류(v12.72.0): mulli 값 1 = 종류 모름(옛 기록·미선택) · 2 = 해저드 · 3 = OB. 같은 걸 다시 누르면 1(모름)로
   if (key === 'mullhz' || key === 'mullob') { const v = key === 'mullob' ? MULL_OB : MULL_HZ; A.sc.mulli[i] = A.sc.mulli[i] === v ? 1 : v; renderSC(); autoSaveSC(); return; }
@@ -909,14 +914,27 @@ function setTee(i, key) {
   if (key === 'green' && getH()[i] !== 3) return;                     // 온그린 칩은 파3 전용(파4·5는 온그린까지 숫자로 입력)
   if (!A.sc.teeSel) A.sc.teeSel = Array(18).fill(null);
   if (!A.sc.miss) A.sc.miss = Array(18).fill('');
+  const penBefore = teePenOf(i);                                       // 티샷 벌타 자동 반영(v12.82.0)용 — 바뀌기 전 벌타
   const next = A.sc.teeSel[i] === key ? null : key;                   // 같은 걸 다시 누르면 선택 해제
   A.sc.teeSel[i] = next;
   A.sc.fir[i] = next === 'fw';
   A.sc.tp[i] = next === 'ob' ? 2 : next === 'hazard' ? 1 : 0;
   A.sc.miss[i] = (next === 'rough' || next === 'bunker') ? next : '';   // 러프/벙커 구분 저장(페널티 계산엔 안 씀)
-  if ((next === 'hazard' || next === 'ob') && A.sc.trb) A.sc.trb[i] = 0;   // 해저드·OB 는 벌타로 잡히므로 트러블 표시를 끈다
+  if (next === 'hazard' || next === 'ob') { A.sc.trb[i] = 0; A.sc.trbM[i] = 0; }   // 해저드·OB 는 벌타로 잡히므로 트러블 표시를 끈다(멀리건 뒤 트러블 포함)
+  const penDiff = teePenOf(i) - penBefore;                            // 해저드 +1 · OB +2 — 고르면 더하고, 바꾸거나 풀면 차이만큼 되돌린다
+  if (penDiff) {
+    if (!A.sc.og) A.sc.og = Array(18).fill(0);
+    if (A.sc.og[i] > 0) { A.sc.og[i] = Math.max(1, Math.min(10, A.sc.og[i] + penDiff)); recalcHole(i); }   // 이미 입력한 홀만 고침(입력 전이면 미리보기에 자동 포함)
+    toast(penDiff > 0 ? `⛳ 벌타 +${penDiff}타를 온그린까지에 넣었어요` : `⛳ 벌타 ${penDiff}타를 온그린까지에서 뺐어요`);
+  }
   renderSC(); autoSaveSC();
 }
+// ── 티샷 벌타 자동 반영(v12.82.0): 티샷 결과가 해저드면 +1, OB 면 +2 를 "온그린까지 타수"에 넣는다 ──
+//   멀리건 홀은 다시 친 샷의 결과(tp)에 똑같이 적용(첫 티샷 멀리건 자체는 벌타 없음). 통계(드라이버 손실 1·2타)와 같은 기준.
+//   · 아직 입력 전 홀: 미리보기 기본값(파−2)에 벌타를 더해 보여 주고, 확정할 때 그 값으로 들어간다(ogDefault)
+//   · 이미 입력한 홀: 해저드·OB 를 고르거나 바꾸거나 풀 때 벌타 차이만큼 온그린까지 타수를 고친다(setTee)
+function teePenOf(i) { const t = (A.sc.tp && A.sc.tp[i]) || 0; return t === 2 ? 2 : t ? 1 : 0; }
+function ogDefault(i) { return Math.max(1, getH()[i] - 2) + teePenOf(i); }
 function recalcHole(i) {                          // 온그린·퍼팅이 확정된 홀만 스코어·GIR을 다시 계산
   const par = getH()[i], og = (A.sc.og && A.sc.og[i]) || 0;
   if (og > 0) { A.sc.scores[i] = og + (A.sc.putts[i] || 0); A.sc.gir[i] = og <= Math.max(1, par - 2); }
@@ -925,22 +943,21 @@ function recalcHole(i) {                          // 온그린·퍼팅이 확정
 function confirmPar(i) {
   if (A.sc.ro || A.sc.scores[i] > 0) return;
   if (!A.sc.og) A.sc.og = Array(18).fill(0);
-  const par = getH()[i];
-  A.sc.og[i] = Math.max(1, par - 2);
+  A.sc.og[i] = ogDefault(i);                       // 파−2(+ 티샷 벌타) — 벌타가 없으면 파, 있으면 그만큼 더한 스코어로 확정
   A.sc.putts[i] = 2;
   recalcHole(i); renderSC(); autoSaveSC();
 }
 function ogAdj(i, d) {
   if (A.sc.ro) return;
   if (!A.sc.og) A.sc.og = Array(18).fill(0);
-  if (!A.sc.og[i]) A.sc.og[i] = Math.max(1, getH()[i] - 2);          // 처음 누르면 기본값(파−2)에서 시작
+  if (!A.sc.og[i]) A.sc.og[i] = ogDefault(i);                        // 처음 누르면 기본값(파−2 + 티샷 벌타)에서 시작
   A.sc.og[i] = Math.max(1, Math.min(10, A.sc.og[i] + d));
   recalcHole(i); renderSC(); autoSaveSC();
 }
 function puttAdjW(i, d) {
   if (A.sc.ro) return;
   if (!A.sc.og) A.sc.og = Array(18).fill(0);
-  if (!A.sc.og[i]) A.sc.og[i] = Math.max(1, getH()[i] - 2);          // 퍼팅만 먼저 만져도 스코어가 확정되게
+  if (!A.sc.og[i]) A.sc.og[i] = ogDefault(i);                        // 퍼팅만 먼저 만져도 스코어가 확정되게(티샷 벌타 포함)
   A.sc.putts[i] = Math.max(0, Math.min(10, (A.sc.putts[i] || 0) + d));
   recalcHole(i); renderSC(); autoSaveSC();
 }
@@ -999,8 +1016,9 @@ function renderHoleWizard() {
   const i = A.sc.hIdx || 0, h = getH(), par = h[i];
   const entered = A.sc.scores[i] > 0;
   if (!A.sc.og) A.sc.og = Array(18).fill(0);
-  const og = A.sc.og[i] || Math.max(1, par - 2);
+  const og = A.sc.og[i] || ogDefault(i);   // 입력 전이면 미리보기 = 파−2 + 티샷 벌타
   const putt = A.sc.putts[i] != null ? A.sc.putts[i] : 2;
+  const pen = teePenOf(i);
   if (!A.sc.xhz) A.sc.xhz = Array(18).fill(0);
   if (!A.sc.xob) A.sc.xob = Array(18).fill(0);
   const xhz = A.sc.xhz[i] || 0, xob = A.sc.xob[i] || 0;
@@ -1041,9 +1059,9 @@ function renderHoleWizard() {
   const chips = (par === 3 ? [chip('green', '온그린'), chip('rough', '러프'), chip('bunker', '벙커')] : [chip('fw', '페어웨이'), chip('rough', '러프'), chip('bunker', '벙커')]).concat([chip('hazard', '해저드'), chip('ob', 'OB')]);
   const mullOn = !!A.sc.mulli[i];   // 멀리건은 결과 칩과 함께 켤 수 있는 별도 토글
   const mullFirst = (key, lbl, v) => `<button class="lb ${A.sc.mulli[i] === v ? 'on' : ''}" style="flex:1;padding:7px 4px;font-size:12.5px" onclick="setTee(${i},'${key}')">${lbl}</button>`;   // 멀리건 첫 샷 종류
-  const trbOk = par !== 3 && !mullOn && ts !== 'hazard' && ts !== 'ob';   // 트러블 토글은 파4·5 · 해저드/OB·멀리건이 아닐 때만(첫 티샷 기준)
-  const trbOn = trbOk && !!(A.sc.trb && A.sc.trb[i]);
-  const trbChip = trbOk ? `<div style="display:flex;gap:6px;margin:-8px 0 16px"><button class="lb ${trbOn ? 'on' : ''}" style="flex:1;padding:9px 4px;font-size:13px" onclick="setTee(${i},'trb')">🌲 트러블${trbOn ? ' 기록됨' : ''} <span style="font-size:10.5px;opacity:.7;font-weight:400">정타 실패 · 구원 필요</span></button></div>` : '';
+  const trbOk = par !== 3 && ts !== 'hazard' && ts !== 'ob';   // 트러블 토글은 파4·5 · 해저드/OB 가 아닐 때만. 멀리건이면 "멀리건 뒤 트러블"(다시 친 샷)로 따로 기록
+  const trbOn = trbOk && !!((mullOn ? A.sc.trbM : A.sc.trb) || [])[i];
+  const trbChip = trbOk ? `<div style="display:flex;gap:6px;margin:-8px 0 16px"><button class="lb ${trbOn ? 'on' : ''}" style="flex:1;padding:9px 4px;font-size:13px" onclick="setTee(${i},'trb')">🌲 ${mullOn ? '멀리건 뒤 트러블' : '트러블'}${trbOn ? ' 기록됨' : ''} <span style="font-size:10.5px;opacity:.7;font-weight:400">정타 실패 · 구원 필요</span></button></div>` : '';
   const mullChip = `<button class="lb ${mullOn ? 'on' : ''}" style="flex:1;min-width:64px;padding:10px 4px;font-size:13px" onclick="setTee(${i},'mull')">🔄 멀리건${mullOn ? ' 받음' : ''}</button>`;
   const parTab = p => `<button class="sg ${par === p ? 'on' : ''}" onclick="setHolePar(${i},${p})">파${p}</button>`;
   const holeCell = idx => { const on = idx === i, done = A.sc.scores[idx] > 0;
@@ -1089,7 +1107,7 @@ function renderHoleWizard() {
       ${shortPanel}
       <div class="${entered ? cc : ''}" style="border-radius:14px;padding:14px;text-align:center;margin-bottom:18px${entered ? '' : ';cursor:pointer;background:#0d2e1a;border:1.5px dashed var(--g)'}"${entered ? '' : ` onclick="confirmPar(${i})"`}>
         <div style="font-size:18px;font-weight:800;${entered ? '' : 'color:var(--g)'}">${entered ? scoreLabel(d, score) : '👆 입력 전'}</div>
-        <div style="font-size:13px;margin-top:3px;${entered ? 'opacity:.85' : 'color:var(--g);font-weight:800'}">${entered ? `${vsL(d)} · 총 ${score}타` : `탭 한 번으로 파(${par}) 입력!`}</div>
+        <div style="font-size:13px;margin-top:3px;${entered ? 'opacity:.85' : 'color:var(--g);font-weight:800'}">${entered ? `${vsL(d)} · 총 ${score}타` : pen ? `탭 한 번으로 ${scoreLabel(d, score)}(${score}) 입력! · 벌타 +${pen} 포함` : `탭 한 번으로 파(${par}) 입력!`}</div>
       </div>
       <div style="display:flex;gap:8px">
         ${i > 0 ? `<button onclick="hGo(-1)" style="flex:0 0 108px;background:var(--bg3);border:1.5px solid #6a6a6e;border-radius:12px;color:var(--t);font-size:14px;font-weight:700;cursor:pointer">◀ 이전 홀</button>` : ''}
@@ -1142,7 +1160,8 @@ function holeDetail(id, i) {
     : tpv ? '<b style="color:#ff8a80">해저드 (스코어에 벌타 포함됨)</b>'
     : (par !== 3 && !ff) ? '<span style="color:var(--t3)">러프/벙커 (사고 없음)</span>' : '<span style="color:var(--t3)">사고 없음</span>';
   const teeRow = row('⛳ 티샷 사고', teeTxt);
-  const trbRow = trbOf(r, i, par) ? row('🌲 티샷 트러블', '<b style="color:var(--a)">정타 실패 · 구원 필요</b>') : '';
+  const trbRow = trbOf(r, i, par) ? row('🌲 티샷 트러블', '<b style="color:var(--a)">정타 실패 · 구원 필요</b>')
+    : trbMulOf(r, i, par) ? row('🌲 멀리건 뒤 트러블', '<b style="color:var(--a)">다시 친 샷 · 정타 실패 · 구원 필요</b>') : '';
   // 어프로치 붙인 거리 — 레귤러온 실패(GIR 놓침) 홀에만 입력하므로 그 홀에서만 보여준다(값이 남아 있으면 GIR 여부와 무관하게 표시).
   const apv = (r.apArr || [])[i] || '', apOpt = [...AP_OPTS, ...AP_LEGACY].find(([k]) => k === apv);
   const apRow = (!gg || apOpt) ? row('🏌️ 어프로치 붙인 거리', apOpt ? `<b style="color:var(--a)">${apOpt[1]}</b>${apOpt[2] && apOpt[0] !== 'ok' ? ` <span style="color:var(--t3);font-size:12px">(${apOpt[2]})</span>` : ''}` : '<span style="color:var(--t3)">기록 없음</span>') : '';
@@ -1311,7 +1330,7 @@ function startScoringFromPicker() {
 
   A.sc.scores = Array(18).fill(0); A.sc.putts = Array(18).fill(2); A.sc.og = Array(18).fill(0);
   A.sc.gir = Array(18).fill(false); A.sc.fir = Array(18).fill(false); A.sc.mulli = Array(18).fill(0); A.sc.tp = Array(18).fill(0); A.sc.teeSel = Array(18).fill(null); A.sc.miss = Array(18).fill('');
-  A.sc.xhz = Array(18).fill(0); A.sc.xob = Array(18).fill(0); A.sc.ap = Array(18).fill(''); A.sc.trb = Array(18).fill(0);
+  A.sc.xhz = Array(18).fill(0); A.sc.xob = Array(18).fill(0); A.sc.ap = Array(18).fill(''); A.sc.trb = Array(18).fill(0); A.sc.trbM = Array(18).fill(0);
   A.sc.eid = null; A.sc.ro = false; A.sc.half = 0; A.sc.hIdx = 0;
   const c = A.sc.course; const [l0, l1] = A.sc.li; const par = getH().reduce((a, b) => a + b, 0);
   Q('sc-t').textContent = c.name; Q('sc-s').textContent = `${A.sc.date} · ${c.layouts[l0].name}+${c.layouts[l1].name} · 파${par}`;
@@ -1754,7 +1773,7 @@ function exportScorecards() {
     push(['날짜', r.date || '', '날씨', r.weather || '']);
     push(['동반자', r.partner || '', '메모', r.memo || '']);
     push(['총타수', r.score, '오버파', vsL(r.vs)]);
-    push(['FIR(%)', r.fir, 'GIR(%)', r.gir, '총퍼팅', r.putts, '멀리건', r.mulligan || 0, '티샷 해저드·OB', r.tpCount || 0, '티샷 트러블', trbCountOf(r)]);
+    push(['FIR(%)', r.fir, 'GIR(%)', r.gir, '총퍼팅', r.putts, '멀리건', r.mulligan || 0, '티샷 해저드·OB', r.tpCount || 0, '티샷 트러블', trbCountOf(r), '멀리건 뒤 트러블', trbMulCountOf(r)]);
 
     // ── 홀 테이블 (홀 번호 + 홀별 파 구성 포함) ──
     const holeHdr = ['']; for (let i = 0; i < 18; i++) holeHdr.push('홀' + (i + 1)); holeHdr.push('합계');
@@ -1767,6 +1786,7 @@ function exportScorecards() {
     push(['멀리건', ...Array.from({ length: 18 }, (_, i) => mu[i] === MULL_OB ? 'OB' : mu[i] === MULL_HZ ? '해저드' : mu[i] ? 'O' : ''), r.mulligan || 0]);
     push(['티샷 해저드·OB', ...Array.from({ length: 18 }, (_, i) => tp[i] === 2 ? 'OB' : tp[i] ? '해저드' : ''), r.tpCount || 0]);
     push(['티샷 트러블', ...Array.from({ length: 18 }, (_, i) => trbOf(r, i, pars[i]) ? 'O' : ''), trbCountOf(r)]);
+    push(['멀리건 뒤 트러블', ...Array.from({ length: 18 }, (_, i) => trbMulOf(r, i, pars[i]) ? 'O' : ''), trbMulCountOf(r)]);
     blank();
   });
 
@@ -1907,7 +1927,7 @@ function guideScorecardHTML() {
   ${btn('퍼팅', '그린에서 홀에 넣기까지 친 횟수. 0(칩인)도 가능해요.')}
   ${btn('결과 배너', '위 두 값으로 계산된 스코어(파·보기·더블 등)를 실시간으로 보여줘요. 오버파도 함께 표시.')}
   ${btn('GIR', '자동 계산돼요. <b>온그린까지 타수 ≤ 파−2</b>면 ON — 따로 누를 필요 없어요.')}
-  ${btn('티샷 결과', '페어웨이 / 러프 / 벙커 / 해저드 / OB 중 하나를 선택해요(파3은 페어웨이 대신 온그린이고, 러프·벙커는 파3도 똑같이 골라요). <b>페어웨이 = FIR 반영(파4·5)</b> · <b>온그린·러프·벙커 = FIR 미반영, 페널티 없음</b> · <b>해저드·OB = 페널티</b>.<br><b>🔄 멀리건</b>은 결과와 따로 켜는 버튼이에요 — 멀리건을 받았으면 켜고, 결과 칩에는 <b>다시 친 샷</b>의 결과를 골라요(예: 멀리건 + 페어웨이 = 멀리건 받고 친 샷이 페어웨이). 멀리건은 첫 샷이 OB·해저드였다는 뜻이라 FIR·티샷 페널티율은 <b>첫 샷 기준(페널티)</b>으로 세고, 다시 친 샷은 "멀리건 살림률"로 따로 집계해요(스코어에 벌타는 안 붙어요). 드라이버 진단(페어웨이%·OB/해저드 홀 수)에 쓰여요.<br><b style="color:var(--a)">GIR은 이 선택과 무관하게</b> "온그린까지 타수"만으로 계산돼요(파3도 온그린 칩이 아니라 온그린까지 타수가 1 이하면 GIR).<br><b style="color:var(--a)">주의: 해저드·OB를 골라도 벌타가 스코어에 자동으로 더해지지 않아요.</b> 실제 벌타는 "온그린까지 타수"에 직접 포함해서 넣어야 해요(예: OB면 재출발 포함해 온그린까지 늘어난 타수 그대로 입력).')}
+  ${btn('티샷 결과', '페어웨이 / 러프 / 벙커 / 해저드 / OB 중 하나를 선택해요(파3은 페어웨이 대신 온그린이고, 러프·벙커는 파3도 똑같이 골라요). <b>페어웨이 = FIR 반영(파4·5)</b> · <b>온그린·러프·벙커 = FIR 미반영, 페널티 없음</b> · <b>해저드·OB = 페널티</b>.<br><b>🔄 멀리건</b>은 결과와 따로 켜는 버튼이에요 — 멀리건을 받았으면 켜고, 결과 칩에는 <b>다시 친 샷</b>의 결과를 골라요(예: 멀리건 + 페어웨이 = 멀리건 받고 친 샷이 페어웨이). 멀리건은 첫 샷이 OB·해저드였다는 뜻이라 FIR·티샷 페널티율은 <b>첫 샷 기준(페널티)</b>으로 세고, 다시 친 샷은 "멀리건 살림률"로 따로 집계해요(스코어에 벌타는 안 붙어요). 드라이버 진단(페어웨이%·OB/해저드 홀 수)에 쓰여요.<br><b style="color:var(--a)">GIR은 이 선택과 무관하게</b> "온그린까지 타수"만으로 계산돼요(파3도 온그린 칩이 아니라 온그린까지 타수가 1 이하면 GIR).<br><b style="color:var(--a)">벌타 자동 반영(v12.82):</b> 티샷 해저드를 고르면 <b>+1타</b>, OB 를 고르면 <b>+2타</b>가 "온그린까지 타수"에 자동으로 더해져요(멀리건 뒤 다시 친 샷의 해저드·OB 도 같음, 첫 샷 멀리건 자체는 벌타 없음). 해저드↔OB 로 바꾸면 차이만큼, 선택을 풀면 그만큼 빠져요. 예) 파4 OB → 미리보기가 4온(레귤러 2온 + 2)으로 바뀌어요. 재출발 티샷(3타째) 뒤 한 번에 올렸다면 그대로 확정, 더 걸렸다면 +로 맞춰요. 파4 해저드 → 3온(드롭 뒤 3타째에 온그린). 이미 벌타를 넣어 입력한 홀에서 해저드·OB 를 고르면 두 번 더해지니, 그때는 −로 맞춰 주세요. 이전에 저장한 기록은 바뀌지 않아요.')}
   ${btn('레귤러온 실패 시 숏게임 창', '"온그린까지" 타수가 정규타수(파−2)보다 많아지면 아래에 숏게임 창이 새로 떠요. <b>숏게임(100m 이내)을 얼마나 붙였나요?</b>에서 컨시드 / 🦶🏻5 이내 / 🦶🏻6~10 / 🦶🏻11~20 / 🦶🏻21 이상 중 하나를 고르고(🦶🏻 = 발자국 수, 한 걸음 약 0.8m)(다시 누르면 해제), 필요하면 <b>티샷 외 해저드·OB</b> 횟수도 같이 더하세요. 티샷 결과는 첫 샷만 기록하므로, 어프로치 등 다른 샷에서 난 해저드·OB는 여기에 기록해요. <b>스코어에는 영향 없어요</b>(이미 "온그린까지 타수"에 포함) — 통계의 숏게임 근접률·거리별 1퍼트율 분석에 쓰여요.')}
 
   ${S('⑤ 이동·저장')}
@@ -1937,7 +1957,7 @@ function guideStatsHTML() {
   ${S('🚩 구간별 (라운드 상세 · 통계 공통)')}
   ${it('티샷 안정성 (Off-the-Tee · 파3~5)', '<b>첫 샷 기준</b> 티샷 페널티율((OB+해저드+멀리건) 홀 ÷ 전체 홀) · OB·해저드·멀리건 홀 수 · 멀리건 받고 다시 친 샷의 결과(멀리건 살림률 = 다시 친 샷이 페널티 없이 살아난 비율) · 안전 미스(러프·벙커, 페널티 없음) 개수와 비율. 러프·벙커 개별 구분은 v12.37 이후 입력분만 가능해요.')}
   ${it('드라이버 안정성 (Driver · 파4·5)', '<b>드라이버 손실</b> = 티샷 결과별 1회당 손실 × 횟수의 합(라운드 평균). 해저드 1타 · OB 2타(벌타 그대로), 러프·벙커·멀리건은 페어웨이 홀보다 온그린까지 평균 몇 타 더 걸렸는지(내 기록 기준). 예) 해저드 2번 + OB 1번 = 4타. 멀리건 뒤 다시 친 샷의 OB·해저드도 벌타로 셈. FIR = 페어웨이 적중률. 티샷 결과를 고르지 않은 홀은 제외(러프·벙커 구분이 없던 v12.37 이전 기록의 티샷 미스는 러프로 봄).')}
-  ${it('🌲 티샷 트러블 (파4·5)', '스코어 입력 때 티샷 결과(페어웨이·러프·벙커)와 함께 켜는 표시 — 정타가 안 맞았거나 다음 샷에 구원(레이업·탈출)이 필요한 곳으로 간 티샷. 첫 티샷 기준이라 해저드·OB·멀리건 홀과 파3 엔 켤 수 없어요. <b>트러블</b> 홀 수·비율 · <b>실질 FIR</b>(페어웨이여도 트러블이면 뺌) · <b>1회당 손실</b>(페어웨이 홀보다 온그린까지 더 걸린 타수, 드라이버 손실에 포함) · 어떤 트러블이었나(페어웨이·러프·벙커 + 트러블) · 트러블 홀 vs 일반 홀(평균 오버파·GIR·온그린까지) · 회복력(파 세이브·보기 이하·블로업·2차 사고·업앤다운) · 패턴(파4/파5 · 전반/후반 트러블 비율). 트러블 입력 전(v12.80 이전) 라운드는 빼고 계산해요.')}
+  ${it('🌲 티샷 트러블 (파4·5)', '스코어 입력 때 티샷 결과(페어웨이·러프·벙커)와 함께 켜는 표시 — 정타가 안 맞았거나 다음 샷에 구원(레이업·탈출)이 필요한 곳으로 간 티샷. 첫 티샷 기준이라 해저드·OB 홀과 파3 엔 켤 수 없어요. 멀리건 홀에서는 다시 친 샷을 "멀리건 뒤 트러블"로 따로 기록하고 따로 집계해요(첫 티샷 트러블 통계에는 안 섞임). <b>트러블</b> 홀 수·비율 · <b>실질 FIR</b>(페어웨이여도 트러블이면 뺌) · <b>1회당 손실</b>(페어웨이 홀보다 온그린까지 더 걸린 타수, 드라이버 손실에 포함) · 어떤 트러블이었나(페어웨이·러프·벙커 + 트러블) · 트러블 홀 vs 일반 홀(평균 오버파·GIR·온그린까지) · 회복력(파 세이브·보기 이하·블로업·2차 사고·업앤다운) · 패턴(파4/파5 · 전반/후반 트러블 비율) · 멀리건 뒤 트러블(멀리건 홀 중 다시 친 샷이 트러블인 비율·평균 오버파). 트러블 입력 전(v12.80 이전) 라운드는 빼고 계산해요.')}
   ${it('아이언·웨지 정확도 (Approach)', '<b>아이언 손실</b> = 홀마다 (온그린까지 타수 − 레귤러온 타수(파−2) − 티샷 몫), 그린을 놓친 홀은 칩 1타를 더 뺌(칩 + 1퍼트 = 파는 정상). 예) 파4 페어웨이 → 3온 = 0타 · 4온 = +1타 · 파5 2온 = −1타 · 파4 티샷 해저드 → 3온 = 0타(칩 안 침) · 파4 세컨샷 이글·파3 홀인원 = −2타. 파3 티샷 벌타도 아이언 몫. GIR(그린 적중률)도 표시. 파3 티샷 벌타나 "티샷 외 해저드·OB"가 있으면 아이언 손실을 "벌타"와 "그 외"로 나눠 보여줌.')}
   ${it('숏게임 능력 (Short Game)', '<b>숏게임 손실</b> = 그린 놓친 홀마다 (퍼트 − 1). 예) 칩 온 후 2퍼트 = +1타 · 1퍼트 = 0타 · 칩인 = −1타. 벌타 때문에만 늦게 올라간 홀은 칩을 안 쳤으니 퍼팅으로 세고 업앤다운·근접률에서도 뺌. 업앤다운(칩을 친 홀 중 1퍼트 이하 비율) · 근접률(컨시드·🦶🏻5 이내로 붙인 비율) · 붙인 거리별 1퍼트율·평균 퍼트·3퍼트율·손실(🦶🏻 = 발자국 수, 한 걸음 약 0.8m · v12.51 이후 입력분).')}
   ${it('⚠️ 티샷 외 해저드·OB', '티샷(첫 샷)이 아닌 샷에서 난 해저드·OB 횟수(라운드당)와 벌타 추정 타수(해저드 1타·OB 2타). 숏게임과 따로 보여줘요.')}
