@@ -163,6 +163,7 @@ vm.runInContext([
   'const el = () => ({ style: {}, textContent: "", innerHTML: "", scrollTop: 0 });',
   'function Q() { return el(); } function setSaveHint() {} function halfSegHTML() { return ""; } function renderSC() {} function autoSaveSC() {} function showPg() {} function toast() {}',
   'function findCourse() { return null; } function roundPars(r) { return r.holePars; }',
+  extractFn(APP, 'sameId'),
   extractFn(APP, 'openSC'), extractFn(APP, 'deriveTeeSel'), extractFn(APP, 'getH'), extractFn(APP, 'teeState'), extractFn(APP, 'trbAllowed'), extractFn(APP, 'setTee'),
   extractFn(APP, 'teePenOf'), extractFn(APP, 'ogDefault'), extractFn(APP, 'recalcHole'),
   'var A = { sc: {}, official: [], allCourses: () => [], rounds: [] };',
@@ -190,6 +191,37 @@ t('이어서 입력: 입력한 홀에서 OB 를 고르면 +2 (og 2 → 4 · 스�
   oc.setTee(0, 'ob');
   assert(oc.A.sc.og[0] === 4 && oc.A.sc.scores[0] === 6, JSON.stringify([oc.A.sc.og[0], oc.A.sc.scores[0]]));
 });
+
+console.log('\n하단 합계·파 수정 (v12.82.1)');
+{
+  const els = {};
+  const fc = { console, Math, Array, Object, JSON, Promise };
+  vm.createContext(fc);
+  vm.runInContext([
+    'const els = {}; function Q(id) { return els[id] || (els[id] = { style: {}, textContent: "", className: "" }); }',
+    'function renderSC() {} function autoSaveSC() {} function toast() {} function cm() {} function masterParsFor() { return null; }',
+    'function persistParsToOfficial() { return Promise.resolve({ unchanged: true }); }',
+    'const vsL = v => v === 0 ? "E" : v > 0 ? "+" + v : String(v);',
+    extractFn(APP, 'getH'), extractFn(APP, 'puttTotal'), extractFn(APP, 'updFt'), extractFn(APP, 'recalcHole'), 'async ' + extractFn(APP, 'applyEditHoles'),
+    'var A = { isAdm: true, sc: {} };',
+    'this.A = A; this.els = els; this.updFt = updFt; this.applyEditHoles = applyEditHoles;',
+  ].join('\n'), fc);
+  t('10번 홀부터 시작: 10번(파5)에서 파 → 하단 오버파 E (예전엔 1번 홀 파4 로 계산해 +1)', () => {
+    const sc = SC(); fc.A.sc = sc;   // 후반 10번 = 파5
+    sc.scores[9] = 5; sc.putts[9] = 2;
+    fc.updFt();
+    assert(fc.els['f-tot'].textContent === 5 && fc.els['f-vs'].textContent === 'E', JSON.stringify([fc.els['f-tot'].textContent, fc.els['f-vs'].textContent]));
+  });
+  t('코스 수정으로 파를 바꾸면 입력한 홀의 GIR 을 새 파로 다시 계산 (파4 3온 → 파5 로 바꾸면 GIR)', () => {   // 파 반영·재계산은 서버 저장(await) 전에 끝남
+    const sc = SC(); fc.A.sc = sc;
+    sc.og[0] = 3; sc.putts[0] = 2; sc.scores[0] = 5; sc.gir[0] = false;   // 파4 3온 = GIR 아님
+    const pars = [].concat(sc.course.layouts[0].holes, sc.course.layouts[1].holes); pars[0] = 5;
+    pars.forEach((p, i) => { fc.els['eh-' + i] = { textContent: String(p), style: {} }; });
+    fc.applyEditHoles();
+    assert(sc.gir[0] === true && sc.scores[0] === 5, JSON.stringify([sc.gir[0], sc.scores[0]]));
+    assert(sc.scores[1] === 0 && sc.og[1] === 0, '입력 전 홀은 그대로');
+  });
+}
 
 console.log(`\n결과: ${pass}개 통과 · ${fail}개 실패`);
 process.exit(fail ? 1 : 0);

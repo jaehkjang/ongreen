@@ -298,7 +298,7 @@ function renderHome() {
         <div class="rc-sub">${esc(r.date)} · ${esc(r.weather)}${r.partner ? ' · ' + esc(r.partner) : ''}${r.memo ? ' · ' + esc(r.memo) : ''}</div>
       </div>${draft ? `<span style="background:#3a2a0a;color:var(--a);font-size:11px;font-weight:700;padding:4px 10px;border-radius:10px;flex-shrink:0">✏️ 작성중</span>` : `<div class="pill ${pC(r.vs)}">${r.score} (${vsL(r.vs)})</div>`}</div>
       ${draft ? `<div style="margin-top:10px;padding:8px 12px;background:#2a2a0a;border-radius:8px;font-size:12px;color:var(--a)">탭해서 이어서 입력 →</div>` :
-      `<div class="rc-meta"><span>🚗 FIR ${r.fir}%</span><span>🎯 GIR ${r.gir}%</span><span>🍩 ${r.putts}퍼팅</span>${(r.mulligan || r.tpCount) ? `<span style="color:var(--r)">🔄 M${r.mulligan || 0}·TP${r.tpCount || 0}</span>` : ''}</div>${courseAvgChip(r) ? `<div style="margin-top:8px">${courseAvgChip(r)}</div>` : ''}`}
+      `<div class="rc-meta"><span>🚗 FIR ${firPctOf(r)}%</span><span>🎯 GIR ${girPctOf(r)}%</span><span>🍩 ${r.putts}퍼팅</span>${(r.mulligan || r.tpCount) ? `<span style="color:var(--r)">🔄 M${r.mulligan || 0}·TP${r.tpCount || 0}</span>` : ''}</div>${courseAvgChip(r) ? `<div style="margin-top:8px">${courseAvgChip(r)}</div>` : ''}`}
     </div>`;
   });
   el.innerHTML = h;
@@ -333,15 +333,13 @@ function buildRound(isDraft) {
   const h = getH(); const par = h.reduce((a, b) => a + b, 0);
   const c = A.sc.course; const [l0, l1] = A.sc.li;
   const tot = A.sc.scores.reduce((a, b) => a + b, 0);
-  return {
+  const rd = {
     id: A.sc.eid || Date.now(), isDraft: !!isDraft,
     courseId: c.id, courseName: c.name, courseLbl: `${c.layouts[l0].name}+${c.layouts[l1].name}`,
     layoutIdx: [l0, l1], layoutNames: [c.layouts[l0].name, c.layouts[l1].name],   // ★ 실제 플레이한 나인 이름을 박제(인덱스에 의존 안 함 → 마스터 순서 바뀌어도 안 뒤바뀜)
     date: A.sc.date, weather: A.sc.wx, partner: A.sc.partner, memo: A.sc.memo,
     score: tot, vs: tot - par, par,
     putts: puttTotal(A.sc.scores, A.sc.putts),
-    gir: Math.round(A.sc.gir.filter(Boolean).length / 18 * 100),
-    fir: Math.round(A.sc.fir.filter((f, i) => f && !A.sc.mulli[i]).length / 18 * 100),   // 멀리건 홀은 첫 샷(페널티) 기준 → FIR 아님(firArr 엔 멀리건 후 샷 결과가 남음)
     mulligan: A.sc.mulli.reduce((a, b) => a + (b ? 1 : 0), 0),
     tpCount: (A.sc.tp || []).reduce((a, b) => a + (b ? 1 : 0), 0),
     scores: [...A.sc.scores], puttsArr: [...A.sc.putts], girArr: [...A.sc.gir], firArr: [...A.sc.fir],
@@ -354,6 +352,9 @@ function buildRound(isDraft) {
     holePars: [...h],   // ★ 박제: 그날 홀별 파를 라운드에 함께 저장 → 나중에 골프장이 바뀌어도 안 흔들림
     updatedAt: Date.now()   // 마지막으로 고친 시각 — 서버(v13+)는 더 오래된 수정본이 새 수정본을 덮지 못하게 이 값을 비교한다
   };
+  // FIR·GIR(%) — 통계 화면과 같은 기준(입력한 파4·5 / 입력한 홀 분모, 멀리건·티샷 벌타 홀은 FIR 아님). 서버 시트 열·옛 앱 호환용 저장값
+  rd.fir = firPctOf(rd); rd.gir = girPctOf(rd);
+  return rd;
 }
 
 // ── 미동기화 변경 추적 (og_pending) ────────────────────────────────────────
@@ -634,7 +635,7 @@ function healRoundLabels() {
 }
 // ── 같은 골프장의 "자신을 뺀" 다른 라운드 평균·베스트 — courseCompareHTML과 courseAvgChip이 공유 ──
 function courseOtherAvg(r) {
-  const same = A.rounds.filter(x => !x.isDraft && x.courseName === r.courseName && x.id !== r.id);
+  const same = A.rounds.filter(x => !x.isDraft && x.courseName === r.courseName && !sameId(x.id, r.id));
   if (!same.length) return null;
   return { n: same.length, avg: same.reduce((a, x) => a + (x.score || 0), 0) / same.length, best: Math.min(...same.map(x => x.score)) };
 }
@@ -664,10 +665,10 @@ function courseAvgChip(r) {
   return `<span style="display:inline-flex;align-items:center;gap:3px;background:var(--bg3);border:.5px solid var(--bd);border-radius:8px;padding:4px 9px;font-size:12px;color:${col}">⛳ 코스평균대비 ${arrow}${Math.abs(d).toFixed(1)}</span>`;
 }
 function openDet(id) {
-  const r = A.rounds.find(x => x.id === id); if (!r) return;
+  const r = A.rounds.find(x => sameId(x.id, id)); if (!r) return;
   const hh = roundPars(r);
   const AV = playerAvgs(r.id);   // 이 라운드 자신은 빼고 "내 다른 라운드" 평균과 비교
-  const cP = sig(r.putts, AV.putts, true, 2, AV.n), cG = sig(r.gir, AV.gir, false, 10, AV.n), cF = sig(r.fir, AV.fir, false, 10, AV.n);
+  const cP = sig(r.putts, AV.putts, true, 2, AV.n), cG = sig(girPctOf(r), AV.gir, false, 10, AV.n), cF = sig(firPctOf(r), AV.fir, false, 10, AV.n);
   const cS = sig(r.score, AV.score, true, 3, AV.n), cV = sig(r.vs, AV.vs, true, 3, AV.n);
   const cM = sig(r.mulligan || 0, AV.mulligan, true, 1, AV.n), cB = sig(blowupCountOf(r), AV.blowup, true, 1, AV.n);
   const cL = sig(lossStrokesOf(r), AV.loss, true, 2, AV.n);
@@ -680,8 +681,8 @@ function openDet(id) {
     <div class="sgd" style="margin-bottom:12px">
       <div class="sc"><span class="sn">${dot(cS)}${r.score}</span><span class="sl">총 스코어</span>${avgTag(nf(AV.score))}</div>
       <div class="sc"><span class="sn" style="color:${r.vs > 0 ? 'var(--r)' : 'var(--g)'}">${dot(cV)}${vsL(r.vs)}</span><span class="sl">오버파</span>${avgTag(nfs(AV.vs))}</div>
-      <div class="sc"><span class="sn">${dot(cF)}${cntPctTxt(firCountOf(r), r.fir, false, '홀')}</span><span class="sl">FIR</span>${avgTag(AV.n ? cntPctAvg(AV.firN, AV.fir, '홀') : null)}</div>
-      <div class="sc"><span class="sn">${dot(cG)}${cntPctTxt(girCountOf(r), r.gir, false, '홀')}</span><span class="sl">GIR</span>${avgTag(AV.n ? cntPctAvg(AV.girN, AV.gir, '홀') : null)}</div>
+      <div class="sc"><span class="sn">${dot(cF)}${cntPctTxt(firCountOf(r), firPctOf(r), false, '홀')}</span><span class="sl">FIR</span>${avgTag(AV.n ? cntPctAvg(AV.firN, AV.fir, '홀') : null)}</div>
+      <div class="sc"><span class="sn">${dot(cG)}${cntPctTxt(girCountOf(r), girPctOf(r), false, '홀')}</span><span class="sl">GIR</span>${avgTag(AV.n ? cntPctAvg(AV.girN, AV.gir, '홀') : null)}</div>
       <div class="sc"><span class="sn">${dot(cP)}${r.putts}</span><span class="sl">퍼팅</span>${avgTag(nf(AV.putts))}</div>
       <div class="sc"><span class="sn">${dot(cM)}${r.mulligan || 0}</span><span class="sl">멀리건 (페널티 없음)</span>${avgTag(nf(AV.mulligan))}</div>
       <div class="sc"><span class="sn">${dot(cB)}${blowupCountOf(r)}</span><span class="sl">블로업 (트리플+)</span>${avgTag(nf(AV.blowup))}</div>
@@ -715,7 +716,7 @@ function openDet(id) {
 
 function resumeDraft(id) { openSC(id, false); }
 function openSC(id, ro) {
-  const r = A.rounds.find(x => x.id === id); if (!r) return;
+  const r = A.rounds.find(x => sameId(x.id, id)); if (!r) return;
   const master = findCourse(A.allCourses(), r.courseId, r.courseName) || A.official[0];
   // 레이아웃 이름은 저장된 실제 이름(layoutNames) → courseLbl 분해 → (구버전) 마스터 인덱스 순으로 복원.
   // 예전엔 layoutIdx(클론 기준 [0,1])로 마스터를 역참조해, 마스터 나인 순서와 다르면 코스가 뒤바뀌었음.
@@ -1138,7 +1139,7 @@ function swHalf(n, el) {
 }
 function updFt() {
   const h = getH(); const pl = A.sc.scores.filter(x => x > 0);
-  const tot = pl.reduce((a, b) => a + b, 0), ps = h.slice(0, pl.length).reduce((a, b) => a + b, 0), vs = tot - ps;
+  const tot = pl.reduce((a, b) => a + b, 0), ps = h.reduce((a, p, i) => a + (A.sc.scores[i] > 0 ? p : 0), 0), vs = tot - ps;   // 입력한 홀의 파만 더함(10번 홀부터 시작해도 맞게)
   Q('f-tot').textContent = tot || '-'; const ve = Q('f-vs'); ve.textContent = pl.length ? vsL(vs) : '-'; ve.className = 'fv ' + (vs > 0 ? 'r' : vs < 0 ? 'g' : '');
   Q('f-g').textContent = A.sc.gir.filter(Boolean).length; Q('f-p').textContent = puttTotal(A.sc.scores, A.sc.putts);
   const mc = A.sc.mulli.reduce((a, b) => a + (b ? 1 : 0), 0), tc = (A.sc.tp || []).reduce((a, b) => a + (b ? 1 : 0), 0);
@@ -1147,7 +1148,7 @@ function updFt() {
 // ── 홀 상세: 라운드의 한 홀에 내가 기록한 값(점수·FIR·GIR·어프로치 붙인 거리·퍼팅·티샷 사고)을 보여준다 ──
 // 진입: 라운드 상세 모달의 "홀별 스코어" 격자, 그리고 읽기 전용 스코어카드의 홀 행.
 function holeDetail(id, i) {
-  const r = A.rounds.find(x => x.id === id); if (!r) return;
+  const r = A.rounds.find(x => sameId(x.id, id)); if (!r) return;
   const hp = roundPars(r);
   const par = hp[i] || 4, sc = (r.scores || [])[i] || 0;
   const gg = (r.girArr || [])[i], ff = (r.firArr || [])[i], pp = (r.puttsArr || [])[i] || 0;
@@ -1185,7 +1186,7 @@ function holeDetail(id, i) {
 }
 // ── 스코어카드 원터치 공유 (저장 완료된 라운드만) ──
 function shareRound(id) {
-  const r = A.rounds.find(x => x.id === id);
+  const r = A.rounds.find(x => sameId(x.id, id));
   if (!r) { toast('공유할 스코어카드가 없어요'); return; }
   if (r.isDraft) { toast('작성 중인 카드는 저장 후 공유할 수 있어요'); return; }
   const h = roundPars(r);
@@ -1201,7 +1202,7 @@ function shareRound(id) {
   const birdies = scores.map((x, i) => (x > 0 && x - h[i] === -1) ? i + 1 : 0).filter(Boolean);   // 버디(파 -1) 홀 번호
   if (birdies.length) t += `🕊️ 버디 ${birdies.length}개: ${birdies.map(n => n + '번').join(', ')} 홀\n`;
   t += `\n`;
-  t += `🚗 FIR ${r.fir}% · 🎯 GIR ${r.gir}% · 🍩 퍼팅 ${r.putts}`;
+  t += `🚗 FIR ${firPctOf(r)}% · 🎯 GIR ${girPctOf(r)}% · 🍩 퍼팅 ${r.putts}`;
   if (r.mulligan || r.tpCount) t += ` · M/TP ${r.mulligan || 0}/${r.tpCount || 0}`;
   if (r.partner) t += `\n함께: ${r.partner}`;
   t += `\n\n— 온그린`;
@@ -1470,6 +1471,7 @@ async function applyEditHoles() {
   // ① 이 라운드 클론에 즉시 반영 (입력 화면은 곧바로 갱신)
   c.layouts[0].holes = newPars.slice(0, 9);
   c.layouts[1].holes = newPars.slice(9, 18);
+  for (let i = 0; i < 18; i++) recalcHole(i);   // 파가 바뀐 홀의 GIR(온그린 ≤ 파−2)을 새 파로 다시 계산(입력 전 홀은 그대로)
   cm('m-edh'); renderSC(); autoSaveSC();     // 홀 파가 바뀌면 이 라운드의 박제 파도 다시 저장
 
   // ② 공식맵(모두 공유)에도 반영 — best-effort. 실패해도 이 라운드 입력은 계속 가능.
@@ -1777,7 +1779,7 @@ function exportScorecards() {
     push(['날짜', r.date || '', '날씨', r.weather || '']);
     push(['동반자', r.partner || '', '메모', r.memo || '']);
     push(['총타수', r.score, '오버파', vsL(r.vs)]);
-    push(['FIR(%)', r.fir, 'GIR(%)', r.gir, '총퍼팅', r.putts, '멀리건', r.mulligan || 0, '티샷 해저드·OB', r.tpCount || 0, '티샷 트러블', trbCountOf(r), '멀리건 뒤 트러블', trbMulCountOf(r)]);
+    push(['FIR(%)', firPctOf(r), 'GIR(%)', girPctOf(r), '총퍼팅', r.putts, '멀리건', r.mulligan || 0, '티샷 해저드·OB', r.tpCount || 0, '티샷 트러블', trbCountOf(r), '멀리건 뒤 트러블', trbMulCountOf(r)]);
 
     // ── 홀 테이블 (홀 번호 + 홀별 파 구성 포함) ──
     const holeHdr = ['']; for (let i = 0; i < 18; i++) holeHdr.push('홀' + (i + 1)); holeHdr.push('합계');
@@ -1785,8 +1787,8 @@ function exportScorecards() {
     push(['파', ...pars.slice(0, 18), sum(pars)]);
     push(['스코어', ...Array.from({ length: 18 }, (_, i) => at18(sc, i)), r.score]);
     push(['퍼팅', ...Array.from({ length: 18 }, (_, i) => at18(pu, i)), r.putts]);
-    push(['GIR', ...Array.from({ length: 18 }, (_, i) => gi[i] ? 'O' : ''), gi.filter(Boolean).length]);
-    push(['FIR', ...Array.from({ length: 18 }, (_, i) => pars[i] === 3 ? '-' : (fi[i] ? 'O' : '')), fi.filter(Boolean).length]);
+    push(['GIR', ...Array.from({ length: 18 }, (_, i) => gi[i] ? 'O' : ''), girCountOf(r)]);
+    push(['FIR', ...Array.from({ length: 18 }, (_, i) => pars[i] === 3 ? '-' : (fi[i] && !mu[i] && !tp[i] ? 'O' : '')), firCountOf(r)]);
     push(['멀리건', ...Array.from({ length: 18 }, (_, i) => mu[i] === MULL_OB ? 'OB' : mu[i] === MULL_HZ ? '해저드' : mu[i] ? 'O' : ''), r.mulligan || 0]);
     push(['티샷 해저드·OB', ...Array.from({ length: 18 }, (_, i) => tp[i] === 2 ? 'OB' : tp[i] ? '해저드' : ''), r.tpCount || 0]);
     push(['티샷 트러블', ...Array.from({ length: 18 }, (_, i) => trbOf(r, i, pars[i]) ? 'O' : ''), trbCountOf(r)]);
@@ -1895,15 +1897,14 @@ function updateNewsHTML() {
   const li = (t) => `<div style="display:flex;gap:7px;align-items:flex-start;margin:5px 0"><span style="flex-shrink:0;color:var(--g)">•</span><span style="font-size:13px;color:var(--t2);line-height:1.55">${t}</span></div>`;
   return `
   <div style="font-size:12px;color:var(--t3);margin-bottom:6px">버전 ${APP_VERSION}</div>
-  <div style="background:var(--bg3);border-left:3px solid var(--g);border-radius:8px;padding:10px 12px;margin:6px 0;font-size:13px;color:var(--t2);line-height:1.6">🛡️ <b style="color:var(--t)">이번엔</b> 어떤 경우에도 라운드 기록이 지워지지 않도록 저장 방식을 바꿨어요.</div>
+  <div style="background:var(--bg3);border-left:3px solid var(--g);border-radius:8px;padding:10px 12px;margin:6px 0;font-size:13px;color:var(--t2);line-height:1.6">🌲 <b style="color:var(--t)">이번엔</b> 티샷 트러블 기록과 벌타 자동 계산이 생겼어요.</div>
 
   ${S('📣 이번 업데이트')}
-  ${li('🛡️ <b>기록이 사라지던 문제 수정</b> — 여러 명이 같은 시간에 저장하면 서로의 기록을 덮어써 지난 기록이 사라질 수 있었어요. 이제 저장은 한 번에 하나씩 처리되고, 서버는 기록을 고치거나 추가만 해요. 보낸 목록에 없다고 지우지 않아요.')}
-  ${li('🗑️ <b>삭제도 안전하게</b> — 직접 지운 라운드도 서버에서는 "삭제 표시"만 하고 내용은 보관해요. 매일 데이터 파일 전체를 백업하고, 모든 변경 기록도 따로 쌓아 둬요.')}
-  ${li('🔒 <b>이 기기가 지켜요</b> — 서버 목록에서 기록이 이유 없이 사라진 것처럼 보이면, 앱이 이 기기에 있던 기록을 서버에 다시 올려 지켜요.')}
-  ${li('👥 같은 골프장에서 여러 명이 동시에 스코어를 입력해도 서로 영향을 주지 않아요.')}
-  ${li('🗺️ <b>골프장 홀맵 동시 수정</b> — 관리자·사용자 여러 명이 같은 골프장을 동시에 고쳐도, 각자 바꾼 홀만 반영돼 서로의 수정이 지워지지 않아요.')}
-  ${li('🔑 <b>로그아웃·PIN 초기화에도 안전</b> — 인터넷이 끊겨 아직 못 올린 기록이 있을 때 로그아웃되거나 관리자가 PIN 을 초기화해도 기록이 지워지지 않아요. 같은 이름으로 다시 로그인하면 자동으로 올라가요.')}
+  ${li('🌲 <b>티샷 트러블</b> — 파4·5 티샷 결과 버튼 바로 아래 토글. 정타가 안 맞았거나 구원(레이업·탈출)이 필요한 곳으로 간 티샷을 기록하면 통계에 트러블 빈도·1회당 손실·회복력·패턴(파4/파5, 전반/후반)이 나와요.')}
+  ${li('🔄 <b>멀리건 뒤 트러블</b> — 멀리건을 켠 홀은 같은 버튼으로 다시 친 샷의 트러블을 따로 기록·집계해요.')}
+  ${li('⛳ <b>티샷 벌타 자동 반영</b> — 티샷 해저드는 +1타, OB 는 +2타가 "온그린까지"에 자동으로 더해져요(멀리건 뒤 다시 친 샷도 같음). 바꾸거나 풀면 그만큼 다시 빠져요.')}
+  ${li('📊 <b>FIR·GIR 기준 통일</b> — 라운드 카드·상세·추세·기록의 FIR 은 이제 통계 화면과 같이 "친 파4·5 홀 중 페어웨이", GIR 은 "친 홀 중 온그린"으로 계산해요(예전엔 파3·안 친 홀까지 18홀로 나눠 낮게 나왔어요). 기록 자체는 바뀌지 않아요.')}
+  ${li('🛠️ 이어서 입력하는 라운드에서 입력 전 홀에 스코어가 저절로 들어가던 문제, 10번 홀부터 시작하면 아래 오버파가 틀리던 문제 등을 고쳤어요.')}
 
   <div style="margin-top:14px;padding-top:10px;border-top:.5px solid var(--bd);font-size:11px;color:var(--t3)">📌 ${APP_VERSION} · 업데이트될 때마다 이 글이 자동으로 바뀝니다.</div>`;
 }
@@ -1932,6 +1933,7 @@ function guideScorecardHTML() {
   ${btn('결과 배너', '위 두 값으로 계산된 스코어(파·보기·더블 등)를 실시간으로 보여줘요. 오버파도 함께 표시.')}
   ${btn('GIR', '자동 계산돼요. <b>온그린까지 타수 ≤ 파−2</b>면 ON — 따로 누를 필요 없어요.')}
   ${btn('티샷 결과', '페어웨이 / 러프 / 벙커 / 해저드 / OB 중 하나를 선택해요(파3은 페어웨이 대신 온그린이고, 러프·벙커는 파3도 똑같이 골라요). <b>페어웨이 = FIR 반영(파4·5)</b> · <b>온그린·러프·벙커 = FIR 미반영, 페널티 없음</b> · <b>해저드·OB = 페널티</b>.<br><b>🔄 멀리건</b>은 결과와 따로 켜는 버튼이에요 — 멀리건을 받았으면 켜고, 결과 칩에는 <b>다시 친 샷</b>의 결과를 골라요(예: 멀리건 + 페어웨이 = 멀리건 받고 친 샷이 페어웨이). 멀리건은 첫 샷이 OB·해저드였다는 뜻이라 FIR·티샷 페널티율은 <b>첫 샷 기준(페널티)</b>으로 세고, 다시 친 샷은 "멀리건 살림률"로 따로 집계해요(스코어에 벌타는 안 붙어요). 드라이버 진단(페어웨이%·OB/해저드 홀 수)에 쓰여요.<br><b style="color:var(--a)">GIR은 이 선택과 무관하게</b> "온그린까지 타수"만으로 계산돼요(파3도 온그린 칩이 아니라 온그린까지 타수가 1 이하면 GIR).<br><b style="color:var(--a)">벌타 자동 반영(v12.82):</b> 티샷 해저드를 고르면 <b>+1타</b>, OB 를 고르면 <b>+2타</b>가 "온그린까지 타수"에 자동으로 더해져요(멀리건 뒤 다시 친 샷의 해저드·OB 도 같음, 첫 샷 멀리건 자체는 벌타 없음). 해저드↔OB 로 바꾸면 차이만큼, 선택을 풀면 그만큼 빠져요. 예) 파4 OB → 미리보기가 4온(레귤러 2온 + 2)으로 바뀌어요. 재출발 티샷(3타째) 뒤 한 번에 올렸다면 그대로 확정, 더 걸렸다면 +로 맞춰요. 파4 해저드 → 3온(드롭 뒤 3타째에 온그린). 이미 벌타를 넣어 입력한 홀에서 해저드·OB 를 고르면 두 번 더해지니, 그때는 −로 맞춰 주세요. 이전에 저장한 기록은 바뀌지 않아요.')}
+  ${btn('🌲 트러블', '파4·5 에서 티샷 결과(페어웨이·러프·벙커) 버튼 <b>바로 아래</b>에 있는 토글이에요 — 정타가 안 맞았거나, 다음 샷에 구원(레이업·탈출)이 필요한 곳으로 간 티샷이면 켜요. 파3 이거나 해저드·OB 를 고르면 버튼이 숨어요(벌타로 이미 잡히니까요). 🔄 멀리건을 켠 홀에서는 같은 자리에 <b>"멀리건 뒤 트러블"</b>로 바뀌어 다시 친 샷을 따로 기록해요. 스코어엔 영향 없고 통계의 🌲 티샷 트러블 분석에 쓰여요.')}
   ${btn('레귤러온 실패 시 숏게임 창', '"온그린까지" 타수가 정규타수(파−2)보다 많아지면(티샷 해저드·OB 벌타만큼은 빼고 봐요) 아래에 숏게임 창이 새로 떠요. <b>숏게임(100m 이내)을 얼마나 붙였나요?</b>에서 컨시드 / 🦶🏻5 이내 / 🦶🏻6~10 / 🦶🏻11~20 / 🦶🏻21 이상 중 하나를 고르고(🦶🏻 = 발자국 수, 한 걸음 약 0.8m)(다시 누르면 해제), 필요하면 <b>티샷 외 해저드·OB</b> 횟수도 같이 더하세요. 티샷 결과는 첫 샷만 기록하므로, 어프로치 등 다른 샷에서 난 해저드·OB는 여기에 기록해요. <b>스코어에는 영향 없어요</b>(이미 "온그린까지 타수"에 포함) — 통계의 숏게임 근접률·거리별 1퍼트율 분석에 쓰여요.')}
 
   ${S('⑤ 이동·저장')}

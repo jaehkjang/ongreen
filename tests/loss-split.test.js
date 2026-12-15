@@ -39,9 +39,10 @@ vm.runInContext([
   grab(APP, 'const AP_OPTS =', '];'), grab(APP, 'const AP_NEAR =', '];'),
   grab(SRC, 'const MULL_HZ =', ';'), grab(SRC, 'const DRIVE_CATS =', '];'), grab(SRC, 'const DRIVE_K =', ';'),
   extractFn('onRegOf'), extractFn('trbOf'), extractFn('teeCatOf'), extractFn('analyze'),
-  'this.analyze = analyze;',
+  extractFn('holeCountOf'), extractFn('girCountOf'), extractFn('firCountOf'), extractFn('girPctOf'), extractFn('firPctOf'),
+  'this.analyze = analyze; this.firPctOf = firPctOf; this.girPctOf = girPctOf; this.firCountOf = firCountOf;',
 ].join('\n'), ctx);
-const { analyze } = ctx;
+const { analyze, firPctOf, girPctOf, firCountOf } = ctx;
 
 let pass = 0, fail = 0;
 function t(name, fn) {
@@ -196,6 +197,29 @@ t('여러 조합에서 네 구간 합 = 라운드 오버파', () => {
       n++;
     }
   assert(n > 300);
+});
+
+console.log('\n라운드 FIR·GIR(%) 가 통계 화면(analyze)과 같은 기준인지 (v12.82.1)');
+// 파3 4개 · 파5 4개 · 파4 10개 코스. 화면 곳곳(홈 카드·상세·추세·트로피·공유·내보내기)이 firPctOf/girPctOf 를 쓴다.
+function course18() { const p = [4, 3, 5, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 3, 5, 4, 4]; return p; }
+t('파3 는 FIR 분모에서 빠짐 — 파4·5 14홀 중 페어웨이 7홀 = 50% (예전 저장식은 7/18 = 39%)', () => {
+  const r = R({}); r.holePars = course18(); r.scores = r.holePars.slice(); r.firArr = r.holePars.map((p, i) => p > 3 && i % 2 === 0 ? 1 : 0);
+  const a = analyze([r]);
+  assert(firCountOf(r) === a.fwHit && firPctOf(r) === a.firPct, JSON.stringify([firCountOf(r), a.fwHit, firPctOf(r), a.firPct]));
+  assert(firPctOf(r) === Math.round(a.fwHit / 14 * 100), String(firPctOf(r)));
+});
+t('멀리건·티샷 벌타 홀은 페어웨이여도 FIR 아님(analyze 와 같음)', () => {
+  const r = R({}); r.mulliArr[0] = 1; r.tpArr[1] = 1;
+  const a = analyze([r]);
+  assert(firCountOf(r) === 16 && a.fwHit === 16 && firPctOf(r) === a.firPct, JSON.stringify([firCountOf(r), a.fwHit, firPctOf(r), a.firPct]));
+});
+t('9홀만 친 라운드: 친 홀이 분모 (GIR 9/9 = 100%, 예전 저장식은 50%)', () => {
+  const r = R({}); for (let i = 9; i < 18; i++) { r.scores[i] = 0; r.girArr[i] = 0; r.firArr[i] = 0; }
+  const a = analyze([r]);
+  assert(girPctOf(r) === 100 && firPctOf(r) === 100 && a.girPct === 100, JSON.stringify([girPctOf(r), firPctOf(r), a.girPct]));
+});
+t('홀 기록이 없는 아주 옛 라운드는 저장값 그대로', () => {
+  assert(firPctOf({ fir: 42, scores: [] }) === 42 && girPctOf({ gir: 33, scores: [] }) === 33);
 });
 
 console.log(`\n결과: ${pass}개 통과 · ${fail}개 실패`);

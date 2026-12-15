@@ -35,6 +35,7 @@ vm.runInContext([
   'const MULL_HZ = 2, MULL_OB = 3;',
   'function renderSC() {} function autoSaveSC() {} function toast() {}',
   extractFn(STAT, 'onRegOf'), extractFn(STAT, 'trbOf'), extractFn(STAT, 'trbMulOf'), extractFn(STAT, 'trbHoleCount'), extractFn(STAT, 'trbCountOf'), extractFn(STAT, 'trbMulCountOf'), extractFn(STAT, 'troubleStats'),
+  extractFn(STAT, 'holeCountOf'), extractFn(STAT, 'girCountOf'), extractFn(STAT, 'firCountOf'), extractFn(STAT, 'girPctOf'), extractFn(STAT, 'firPctOf'),
   extractFn(APP, 'getH'), extractFn(APP, 'puttTotal'), extractFn(APP, 'buildRound'), extractFn(APP, 'teeState'), extractFn(APP, 'trbAllowed'), extractFn(APP, 'setTee'), extractFn(APP, 'teePenOf'), extractFn(APP, 'recalcHole'),
   'var A = { sc: {} };',
   'this.setA = v => { A = v; }; this.getA = () => A;',
